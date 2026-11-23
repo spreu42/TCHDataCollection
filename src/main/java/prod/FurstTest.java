@@ -22,8 +22,8 @@ import helpers.SpreadsheetRowHelper;
 
 public class FurstTest {
     public static void main(String[] args) throws IOException {
-        String username = WorkflowSupport.requireEnvironmentVariable("TCH_USER");
-        String password = WorkflowSupport.requireEnvironmentVariable("TCH_PASSWORD");
+        String username = WorkflowSupport.requireEnvironmentVariable("USER_PROD");
+        String password = WorkflowSupport.requireEnvironmentVariable("PASS_PROD");
         File workbookFile = new File("src/main/resources/DCWorkbook.xlsm");
         SpreadsheetRowHelper.ensureWorkbookClosed(workbookFile);
         Workbook loadedWorkbook;

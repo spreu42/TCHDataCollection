@@ -14,6 +14,8 @@ demo\PrescriptionWorkflowDM.class
 prod\VaccinationWorkflow.class
 helpers\WorkflowSupport.class
 demo\PrescriptionWorkflowDM$Context.class
+helpers\VaccineCodeHelper.class
+helpers\MedicationCodeHelper.class
 prod\MedicalProcedureWorkflow.class
 prod\FurstTest.class
 demo\CheckInWorkflowDM.class

@@ -30,9 +30,7 @@ final class NewAnimalWorkflow {
         //Gather all filled fields for a new cat
         String nameofCat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(0) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(0)) : "";
         String AliasofCat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(1) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(1)) : "";
-        String species = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(2) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(2)) : "";
         String breed = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(3) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(3)) : "";
-        String catCode = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(4) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(4)) : "";
         String catType = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(5) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(5)) : "";
         String readyToAdopt = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(6) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(6)) : "";
         String webDisplay = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(7) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(7)) : "";
@@ -51,13 +49,19 @@ final class NewAnimalWorkflow {
         String distinctFeatures = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(20) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(20)) : "";
         String shortBio = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(21) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(21)) : "";
         String longBio = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(22) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(22)) : "";
-        String fearfulStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(23) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(23)) : "";
-        String childrenStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(24) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(24)) : "";
-        String animalStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(25) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(25)) : "";
-        String socialStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(26) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(26)) : "";
-        String declawedStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(27) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(27)) : "";
-        String litterTrainStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(28) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(28)) : "";
-        String specialNeedsStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(29) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(29)) : "";
+        String goodChildrenStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(23) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(23)) : "";
+        String goodDogStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(24) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(24)) : "";
+        String noYoungChildrenStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(25) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(25)) : "";
+        String noDogStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(26) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(26)) : "";
+        String shyStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(27) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(27)) : "";
+        String singletonStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(28) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(28)) : "";
+        String socialStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(29) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(29)) : "";
+        String unpredictableStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(30) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(30)) : "";
+        String declawed4PawStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(31) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(31)) : "";
+        String declawedFrontStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(32) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(32)) : "";
+        String earTippedStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(33) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(33)) : "";
+        String FaFFStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(34) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(34)) : "";
+        String specialNeedsStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(35) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(35)) : "";
 
         if (hasData(newCatSheet, rowIndex)) {
             By addAnimalLink = isInitialAnimal
@@ -81,23 +85,24 @@ final class NewAnimalWorkflow {
             }
             driver.findElement(By.name("n")).sendKeys(nameofCat);
             driver.findElement(By.name("as")).sendKeys(AliasofCat);
-            driver.findElement(By.cssSelector("div[id='content'] select[name='s']")).sendKeys(species);
-            driver.findElement(By.name("b")).sendKeys(breed);
-            driver.findElement(By.name("c")).sendKeys(catCode);
-            driver.findElement(By.name("at")).sendKeys(catType);
+            FormHelper.selectOptionalDropdown(driver, "b", breed);
+            FormHelper.selectOptionalDropdown(driver, "at", catType);
             if ("Yes".equals(readyToAdopt)) {
                 FormHelper.setCheckbox(driver, "rta", true);
             }
             if ("Yes".equals(webDisplay)) {
                 FormHelper.setCheckbox(driver, "sw", true);
             }
-            driver.findElement(By.name("st")).sendKeys(catStatus);
-            if (statusChangeDate != null) {
+            FormHelper.selectOptionalDropdown(driver, "st", catStatus);
+            String normalizedCatStatus = catStatus.trim();
+            if (statusChangeDate != null
+                    && !normalizedCatStatus.isEmpty()
+                    && !"Awaiting Medical Clearance".equalsIgnoreCase(normalizedCatStatus)) {
                 DateHelper.enterDateText(driver, "std", statusChangeDate, false);
             }
-            driver.findElement(By.name("g")).sendKeys(gender);
-            driver.findElement(By.name("pc")).sendKeys(catColor);
-            driver.findElement(By.name("mt")).sendKeys(chipType);
+            FormHelper.selectOptionalDropdown(driver, "g", gender);
+            FormHelper.selectOptionalDropdown(driver, "pc", catColor);
+            FormHelper.selectOptionalDropdown(driver, "mt", chipType);
             driver.findElement(By.name("mn")).sendKeys(chipNumber);
             driver.findElement(By.name("tn")).sendKeys(tagNumber);
             
@@ -122,26 +127,44 @@ final class NewAnimalWorkflow {
                 ((JavascriptExecutor) driver).executeScript("document.getElementsByName('e')[0].click();");
             }
 
-            if ("Yes".equals(fearfulStat)) {
-                driver.findElement(By.cssSelector("[value='8309']")).click();
+            if ("Yes".equals(goodChildrenStat)) {
+                driver.findElement(By.cssSelector("[value='567']")).click();
             }
-            if ("Yes".equals(childrenStat)) {
-                driver.findElement(By.cssSelector("[value='8307']")).click();
+            if ("Yes".equals(goodDogStat)) {
+                driver.findElement(By.cssSelector("[value='570']")).click();
             }
-            if ("Yes".equals(animalStat)) {
-                driver.findElement(By.cssSelector("[value='8310']")).click();
+            if ("Yes".equals(noYoungChildrenStat)) {
+                driver.findElement(By.cssSelector("[value='618']")).click();
+            }
+            if ("Yes".equals(noDogStat)) {
+                driver.findElement(By.name("1861")).click();
+            }
+            if ("Yes".equals(shyStat)) {
+                driver.findElement(By.name("662")).click();
+            }
+            if ("Yes".equals(singletonStat)) {
+                driver.findElement(By.name("617")).click();
             }
             if ("Yes".equals(socialStat)) {
-                driver.findElement(By.cssSelector("[value='8308']")).click();
+                driver.findElement(By.name("568")).click();
             }
-            if ("Yes".equals(declawedStat)) {
-                driver.findElement(By.name("aa6154")).click();
+            if ("Yes".equals(unpredictableStat)) {
+                driver.findElement(By.name("664")).click();
             }
-            if ("Yes".equals(litterTrainStat)) {
-                driver.findElement(By.name("aa6155")).click();
+            if ("Yes".equals(declawed4PawStat)) {
+                driver.findElement(By.name("aa280")).click();
+            }
+            if ("Yes".equals(declawedFrontStat)) {
+                driver.findElement(By.name("aa23")).click();
+            }
+            if ("Yes".equals(earTippedStat)) {
+                driver.findElement(By.name("aa225")).click();
+            }
+            if ("Yes".equals(FaFFStat)) {
+                driver.findElement(By.name("aa1207")).click();
             }
             if ("Yes".equals(specialNeedsStat)) {
-                driver.findElement(By.name("aa6156")).click();
+                driver.findElement(By.name("aa95")).click();
             }
             //WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
             //wait.until(ExpectedConditions.elementToBeClickable(By.id("justkidding")));

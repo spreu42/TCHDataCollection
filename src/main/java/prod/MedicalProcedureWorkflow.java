@@ -46,12 +46,8 @@ final class MedicalProcedureWorkflow {
         DateHelper.enterDateText(driver, dateFieldName, procedureDate, true);
 
         FormHelper.selectByVisibleText(driver, "tp", procedureType);
-        if (!vet.isEmpty()) {
-            FormHelper.selectByVisibleText(driver, "v", vet);
-        }
-        if (!vetClinic.isEmpty()) {
-            FormHelper.selectByVisibleText(driver, "vc", vetClinic);
-        }
+        FormHelper.selectOptionalDropdown(driver, "v", vet);
+        FormHelper.selectOptionalDropdown(driver, "vc", vetClinic);
         FormHelper.enterText(driver, "gc", genComments);
         FormHelper.enterText(driver, "hc", hidComments);
         By submitButton = By.cssSelector("input#submit[type='submit'][value='Add']");

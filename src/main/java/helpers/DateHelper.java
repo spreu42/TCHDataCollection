@@ -24,6 +24,9 @@ import java.util.Date;
 import java.util.Locale;
 
 public final class DateHelper {
+    private static final DateTimeFormatter UI_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("MM/dd/uuuu", Locale.US);
+
     private DateHelper() {
     }
 
@@ -54,7 +57,7 @@ public final class DateHelper {
             dateField.click();
         }
         dateField.sendKeys(Keys.chord(Keys.CONTROL + "a"), Keys.DELETE);
-        dateField.sendKeys(date.toString());
+        dateField.sendKeys(date.format(UI_DATE_FORMAT));
         if (tabAfter) {
             dateField.sendKeys(Keys.TAB);
         }
@@ -136,13 +139,22 @@ public final class DateHelper {
         if (fieldValue == null) {
             return false;
         }
-        if (expectedDate.toString().equals(fieldValue)) {
+        String normalizedFieldValue = fieldValue.trim();
+        if (expectedDate.toString().equals(normalizedFieldValue)) {
             return true;
+        }
+
+        DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("MM/dd/uuuu", Locale.ENGLISH);
+        try {
+            return expectedDate.equals(LocalDate.parse(normalizedFieldValue, dateFormat));
+        } catch (DateTimeParseException e) {
+            // Try the existing date-time format below.
         }
 
         DateTimeFormatter dateTimeFormat = DateTimeFormatter.ofPattern("dd MMMM uuuu hh:mm a", Locale.ENGLISH);
         try {
-            return expectedDate.equals(LocalDateTime.parse(fieldValue, dateTimeFormat).toLocalDate());
+            return expectedDate.equals(
+                    LocalDateTime.parse(normalizedFieldValue, dateTimeFormat).toLocalDate());
         } catch (DateTimeParseException e) {
             return false;
         }

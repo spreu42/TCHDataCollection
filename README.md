@@ -55,6 +55,14 @@ into the iShelters demo/test site at
 Run `prod.FurstTest.main` from an IDE, with the working directory set to the
 project root. It reads `src/main/resources/DCWorkbook.xlsm` and signs into
 production at `https://ishelter.ishelters.com/`.
+The production New Animal workflow does not submit Species or Code because
+those fields are absent from its form; the spreadsheet columns remain in place
+to keep the demo and production intake layouts aligned. The production
+workbook's `Data Validation` sheet contains the supplied New Animal,
+Check-In, Medical Procedure, Medical Check-Up, Prescriptions, and Vaccinations
+dropdown options, including the 242 production medication choices.
+For production vaccinations, the workbook's single Vaccine Type value maps to
+the corresponding checkbox on the site.
 
 Demo workflows are under `src/main/java/demo/` and end in `DM`; production
 workflows with their original class names are under `src/main/java/prod/`.

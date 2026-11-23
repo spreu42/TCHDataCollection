@@ -2,6 +2,7 @@ package demo;
 
 import helpers.DateHelper;
 import helpers.FormHelper;
+import helpers.VaccineCodeHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriver;
 
@@ -33,14 +34,8 @@ final class VaccinationWorkflowDM {
                     "Vaccinations!C" + spreadsheetRow + " must contain a valid date.");
         }
 
-        String vaccineCode;
-        if ("Feline Panleukopenia".equalsIgnoreCase(vaccType)) {
-            vaccineCode = "26569";
-        } else if ("Rabies".equalsIgnoreCase(vaccType)) {
-            vaccineCode = "26574";
-        } else if ("Rhino Trachitis/Feline Calicivirus".equalsIgnoreCase(vaccType)) {
-            vaccineCode = "26571";
-        } else {
+        String vaccineCode = VaccineCodeHelper.getDemoVaccineCode(vaccType);
+        if (vaccineCode == null) {
             throw new IllegalArgumentException(
                     "Vaccinations!D" + spreadsheetRow + " contains an unsupported vaccine: '"
                             + vaccType + "'.");

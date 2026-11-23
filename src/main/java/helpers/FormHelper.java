@@ -17,6 +17,13 @@ public final class FormHelper {
         new Select(driver.findElement(By.name(fieldName))).selectByVisibleText(value);
     }
 
+    public static void selectOptionalDropdown(WebDriver driver, String fieldName, String value) {
+        String normalizedValue = value == null ? "" : value.trim();
+        if (!normalizedValue.isEmpty()) {
+            selectByVisibleText(driver, fieldName, normalizedValue);
+        }
+    }
+
     public static void selectByValue(WebDriver driver, String fieldName, String value) {
         new Select(driver.findElement(By.name(fieldName))).selectByValue(value);
     }

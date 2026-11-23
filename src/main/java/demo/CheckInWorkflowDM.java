@@ -54,13 +54,7 @@ final class CheckInWorkflowDM {
         }
         String littermatesValue = getCellValueAsString(getCell(checkinSheet, rowIndex, 16)).trim();
         String motherName = getCellValueAsString(getCell(checkinSheet, rowIndex, 17)).trim();
-        String littermatesHeader = getCellValueAsString(getCell(checkinSheet, 0, 16)).trim();
         boolean addLitter = LitterWorkflowDM.isRequested(littermatesValue, spreadsheetRow);
-        System.out.printf("[Check-In] row %d: column Q ('%s')='%s'; litter=%s%n",
-                spreadsheetRow,
-                littermatesHeader,
-                littermatesValue,
-                addLitter ? "add" : "skip");
         if (addLitter) {
             LitterWorkflowDM.validateRequest(catList, motherName, spreadsheetRow);
         }
@@ -121,9 +115,6 @@ final class CheckInWorkflowDM {
                                 + spreadsheetRow + " is '"
                                 + catList.get(0) + "'.");
             }
-            logCheckInField(driver, By.name("aa1"), "first animal", catList.get(0));
-            logCheckInField(driver, By.name("a1"), "first animal linked record", catList.get(0));
-
             // The first animal is selected above; add and select only the remaining names.
             for (int i = 1; i <= numCats - 1; i++) {
                 driver.findElement(By.cssSelector("a[title='Add an additional animal to be checked in']")).click();
@@ -138,53 +129,29 @@ final class CheckInWorkflowDM {
                         "a" + fieldNumber,
                         catList.get(i),
                         "Check-In animal " + fieldNumber);
-                logCheckInField(driver, additionalAnimalField,
-                        "additional animal " + fieldNumber, catList.get(i));
-                logCheckInField(driver, By.name("a" + fieldNumber),
-                        "additional animal " + fieldNumber + " linked record", catList.get(i));
             }
 
             FormHelper.enterText(driver, "j", prevAgency);
-            logCheckInField(driver, By.name("j"), "j (previous agency)", prevAgency);
             FormHelper.enterText(driver, "sr", surrReason);
-            logCheckInField(driver, By.name("sr"), "sr (surrender reason)", surrReason);
             FormHelper.enterText(driver, "ct", checkinType);
-            logCheckInField(driver, By.name("ct"), "ct (check-in type)", checkinType);
             LocalDate submittedCheckinDate = checkinDate == null ? today : checkinDate;
             DateHelper.enterDateText(driver, "cd", submittedCheckinDate, true);
-            logCheckInField(driver, By.name("cd"), "cd (check-in date)", submittedCheckinDate.toString());
             FormHelper.enterText(driver, "cb", checker);
-            logCheckInField(driver, By.name("cb"), "cb (checker)", checker);
             FormHelper.enterText(driver, "sacs", sheltAnCounts);
-            logCheckInField(driver, By.name("sacs"), "sacs (shelter animal counts)", sheltAnCounts);
             FormHelper.enterText(driver, "gc", genComments);
-            logCheckInField(driver, By.name("gc"), "gc (general comments)", genComments);
             FormHelper.enterText(driver, "hc", hidComments);
-            logCheckInField(driver, By.name("hc"), "hc (hidden comments)", hidComments);
             
             //Process a move
-            By moveCheckbox = By.name("mrc");
             if ("Yes".equalsIgnoreCase(move.trim()) || "Y".equalsIgnoreCase(move.trim())) {
                 FormHelper.setCheckbox(driver, "mrc", true);
-                logCheckInField(driver, moveCheckbox, "mrc (move requested)", move);
                 selectPersonFromAutocomplete(
                         driver, "mrcw", "mrcwa", "mrp", currentlyWith, "Currently With");
-                logCheckInField(driver, By.name("mrcw"), "mrcw (currently with)", currentlyWith);
-                logCheckInField(driver, By.name("mrp"), "currently-with linked record", currentlyWith);
                 FormHelper.enterText(driver, "mrl", location);
-                logCheckInField(driver, By.name("mrl"), "mrl (location)", location);
                 FormHelper.enterText(driver, "mrsl", subLocation);
-                logCheckInField(driver, By.name("mrsl"), "mrsl (sub-location)", subLocation);
-            } else {
-                logCheckInField(driver, moveCheckbox, "mrc (move requested)", move);
             }
 
             selectPersonFromAutocomplete(driver, "bb", "bba", "b", broughtBy, "Brought in By");
-            logCheckInField(driver, By.name("bb"), "bb (brought by)", broughtBy);
-            logCheckInField(driver, By.name("b"), "brought-by linked record", broughtBy);
             selectPersonFromAutocomplete(driver, "po", "poa", "p", prevOwner, "Previous Owner");
-            logCheckInField(driver, By.name("po"), "po (previous owner)", prevOwner);
-            logCheckInField(driver, By.name("p"), "previous-owner linked record", prevOwner);
 
             By addButton = By.cssSelector(
                     "input[type='submit'][id='submit'][name='submit'][value='Add']");
@@ -197,7 +164,7 @@ final class CheckInWorkflowDM {
             }
             WebElement addSubmitButton = new WebDriverWait(driver, Duration.ofSeconds(10))
                     .until(ExpectedConditions.elementToBeClickable(addButton));
-            logCheckInSubmissionFields(driver, broughtBy, prevOwner, spreadsheetRow);
+            verifyCheckInPersonLinks(driver, broughtBy, prevOwner, spreadsheetRow);
             addSubmitButton.click();
             try {
                 String submissionResult = new WebDriverWait(driver, Duration.ofSeconds(15))
@@ -259,31 +226,23 @@ final class CheckInWorkflowDM {
 
     }
 
-    private static void logCheckInSubmissionFields(
+    private static void verifyCheckInPersonLinks(
             WebDriver driver, String broughtBy, String previousOwner, int spreadsheetRow) {
         String broughtBySyncResult = synchronizeCheckInPersonLink(driver, "bb", "b", broughtBy);
         System.out.println("[Check-In debug] brought-by form link: " + broughtBySyncResult);
         String previousOwnerSyncResult = synchronizeCheckInPersonLink(driver, "po", "p", previousOwner);
         System.out.println("[Check-In debug] previous-owner form link: " + previousOwnerSyncResult);
 
-        Object submittedFields = ((JavascriptExecutor) driver).executeScript(
-                "var button = document.querySelector(arguments[0]);" +
-                        "var form = button && button.form;" +
-                        "if (!form) return 'Add button is not attached to a form';" +
-                        "var relevant = /^(aa\\d+|a\\d+|bb|b|po|p|mrc|mrcw|mrp|mrl|mrsl)$/;" +
-                        "return JSON.stringify(Array.from(new FormData(form).entries())" +
-                        "  .filter(function(entry) { return relevant.test(entry[0]); }));",
-                "input[type='submit'][id='submit'][name='submit'][value='Add']");
-        System.out.println("[Check-In debug] submitted form animal/person/move fields="
-                + submittedFields);
         String submittedBroughtBy = getCheckInSubmissionField(driver, "b");
+        String submittedPreviousOwner = getCheckInSubmissionField(driver, "p");
+        System.out.println("[Check-In debug] submitted brought-by ID=" + submittedBroughtBy
+                + ", previous-owner ID=" + submittedPreviousOwner);
         if (!broughtBy.trim().isEmpty() && submittedBroughtBy.isEmpty()) {
             throw new IllegalStateException(
                     "Brought In By in New Intake - Check-In row " + spreadsheetRow
                             + " was selected on screen but is missing from the submitted form. "
                             + "Check-In was not submitted.");
         }
-        String submittedPreviousOwner = getCheckInSubmissionField(driver, "p");
         if (!previousOwner.trim().isEmpty() && submittedPreviousOwner.isEmpty()) {
             throw new IllegalStateException(
                     "Previous Owner in New Intake - Check-In row " + spreadsheetRow

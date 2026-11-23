@@ -2,6 +2,7 @@ package prod;
 
 import helpers.DateHelper;
 import helpers.FormHelper;
+import helpers.MedicationCodeHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebDriver;
@@ -130,9 +131,7 @@ final class PrescriptionWorkflow {
         }
 
         selectPrescriptionMedication(driver, medicationName, spreadsheetRow);
-        if (!route.isEmpty()) {
-            FormHelper.selectByVisibleText(driver, "r", route);
-        }
+        FormHelper.selectOptionalDropdown(driver, "r", route);
         FormHelper.enterText(driver, "d", dosage);
 
         if ("One Time".equalsIgnoreCase(doseType)) {
@@ -151,9 +150,7 @@ final class PrescriptionWorkflow {
             if (oneTimeDateGiven != null) {
                 DateHelper.enterDateText(driver, "otdg", oneTimeDateGiven, false, true);
             }
-            if (!administerer.isEmpty()) {
-                FormHelper.selectByVisibleText(driver, "otp", administerer);
-            }
+            FormHelper.selectOptionalDropdown(driver, "otp", administerer);
         } else {
             driver.findElement(By.cssSelector("input[value='tb']")).click();
             if (!createMAR.isEmpty()) {
@@ -174,12 +171,8 @@ final class PrescriptionWorkflow {
             }
         }
 
-        if (!prescriber.isEmpty()) {
-            FormHelper.selectByVisibleText(driver, "p", prescriber);
-        }
-        if (!vetClinic.isEmpty()) {
-            FormHelper.selectByVisibleText(driver, "vc", vetClinic);
-        }
+        FormHelper.selectOptionalDropdown(driver, "p", prescriber);
+        FormHelper.selectOptionalDropdown(driver, "vc", vetClinic);
         FormHelper.enterText(driver, "gc", genComments);
         FormHelper.enterText(driver, "hc", hidComments);
         driver.findElement(By.cssSelector("input#submit[type='submit'][value='Add']")).click();
@@ -188,17 +181,23 @@ final class PrescriptionWorkflow {
     static void selectPrescriptionMedication(WebDriver driver, String medicationName, int spreadsheetRow) {
         Select medicationDropdown = new Select(driver.findElement(By.name("m")));
         String normalizedMedicationName = medicationName.trim();
+        String medicationCode = MedicationCodeHelper.getProductionMedicationCode(normalizedMedicationName);
+        if (medicationCode == null) {
+            String availableMedications = medicationDropdown.getOptions().stream()
+                    .map(option -> option.getText().trim())
+                    .filter(option -> !option.isEmpty())
+                    .collect(Collectors.joining(", "));
+            throw new IllegalArgumentException(
+                    "Prescriptions!B" + spreadsheetRow + " medication '" + medicationName
+                            + "' is not in the production medication list. Available medications: ["
+                            + availableMedications + "].");
+        }
+
         WebElement matchingOption = medicationDropdown.getOptions().stream()
-                .filter(option -> normalizedMedicationName.equalsIgnoreCase(option.getText().trim()))
+                .filter(option -> medicationCode.equals(option.getAttribute("value"))
+                        && normalizedMedicationName.equalsIgnoreCase(option.getText().trim()))
                 .findFirst()
                 .orElse(null);
-
-        if (matchingOption == null && "Amoxicillin".equalsIgnoreCase(normalizedMedicationName)) {
-            matchingOption = medicationDropdown.getOptions().stream()
-                    .filter(option -> "Amoxicilin".equalsIgnoreCase(option.getText().trim()))
-                    .findFirst()
-                    .orElse(null);
-        }
 
         if (matchingOption == null) {
             String availableMedications = medicationDropdown.getOptions().stream()
@@ -207,10 +206,11 @@ final class PrescriptionWorkflow {
                     .collect(Collectors.joining(", "));
             throw new IllegalArgumentException(
                     "Prescriptions!B" + spreadsheetRow + " medication '" + medicationName
-                            + "' is not available. Available medications: [" + availableMedications + "].");
+                            + "' does not match the production medication list. Available medications: ["
+                            + availableMedications + "].");
         }
 
-        FormHelper.selectByValue(driver, "m", matchingOption.getAttribute("value"));
+        FormHelper.selectByValue(driver, "m", medicationCode);
     }
 
     static void selectNumericPrescriptionOption(

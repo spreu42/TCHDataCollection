@@ -52,6 +52,25 @@ public final class WorkflowSupport {
                         + inputName + "', '" + linkedFieldName + "',\"]");
         AutocompleteHelper.selectMatchingSuggestion(
                 driver, suggestions, normalizedName, fieldLabel + " from the site's suggestions");
+
+        try {
+            new WebDriverWait(driver, Duration.ofSeconds(10)).until(currentDriver -> {
+                String selectedName = currentDriver.findElement(By.name(inputName))
+                        .getDomProperty("value");
+                String linkedId = currentDriver.findElement(By.name(linkedFieldName))
+                        .getDomProperty("value");
+                return normalizedName.equalsIgnoreCase(
+                                selectedName == null ? "" : selectedName.trim())
+                        && linkedId != null
+                        && !linkedId.trim().isEmpty();
+            });
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(
+                    "Selected '" + normalizedName + "' for " + fieldLabel
+                            + ", but the linked record ID in '" + linkedFieldName
+                            + "' was not populated.",
+                    e);
+        }
     }
 
     public static String requireEnvironmentVariable(String name) {
@@ -198,6 +217,11 @@ public final class WorkflowSupport {
 
     public static void waitForFormSubmission(WebDriver driver, By submitButton, String formUrl,
             String workflowName, int spreadsheetRow) {
+        waitForFormSubmission(driver, submitButton, formUrl, workflowName, spreadsheetRow, "Add");
+    }
+
+    public static void waitForFormSubmission(WebDriver driver, By submitButton, String formUrl,
+            String workflowName, int spreadsheetRow, String action) {
         try {
             new WebDriverWait(driver, Duration.ofSeconds(15)).until(currentDriver -> {
                 if (!formUrl.equals(currentDriver.getCurrentUrl())) {
@@ -213,35 +237,10 @@ public final class WorkflowSupport {
         } catch (TimeoutException e) {
             throw new IllegalStateException(
                     workflowName + " row " + spreadsheetRow
-                            + " was not confirmed after clicking Add. Current URL: "
+                            + " was not confirmed after clicking " + action + ". Current URL: "
                             + driver.getCurrentUrl(),
                     e);
         }
-    }
-
-    public static void logCheckInField(WebDriver driver, By locator, String fieldName, String expectedValue) {
-        List<WebElement> fields = driver.findElements(locator);
-        if (fields.isEmpty()) {
-            System.out.printf("[Check-In debug] field=%s, expected=%s, actual=NOT FOUND%n",
-                    fieldName, expectedValue);
-            return;
-        }
-
-        WebElement field = fields.get(0);
-        Object actualValue = ((JavascriptExecutor) driver).executeScript(
-                "var el = arguments[0];" +
-                        "return JSON.stringify({" +
-                        "tag: el.tagName," +
-                        "type: el.type || null," +
-                        "value: el.value === undefined ? null : el.value," +
-                        "checked: ('checked' in el) ? el.checked : null," +
-                        "selectedOptions: el.tagName === 'SELECT'" +
-                        "  ? Array.from(el.selectedOptions).map(function(option) { return option.text; })" +
-                        "  : null" +
-                        "});",
-                field);
-        System.out.printf("[Check-In debug] field=%s, expected=%s, actual=%s%n",
-                fieldName, expectedValue, actualValue);
     }
 
     public static void printPageSnapshot(WebDriver driver, String label) {

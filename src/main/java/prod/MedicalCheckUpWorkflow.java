@@ -41,8 +41,8 @@ final class MedicalCheckUpWorkflow {
 
         String dateFieldName = "Needed".equalsIgnoreCase(neededOrGiven) ? "nd" : "gd";
         DateHelper.enterDateText(driver, dateFieldName, examDate, true);
-        FormHelper.enterText(driver, "v", vet);
-        FormHelper.enterText(driver, "vc", vetClinic);
+        FormHelper.selectOptionalDropdown(driver, "v", vet);
+        FormHelper.selectOptionalDropdown(driver, "vc", vetClinic);
         FormHelper.enterText(driver, "gc", genComments);
         FormHelper.enterText(driver, "hc", hidComments);
         FormHelper.enterText(driver, "r", recommendations);
