@@ -1,9 +1,10 @@
 package prod;
 
+import helpers.CatIncrementer;
 import helpers.DateHelper;
 import helpers.FormHelper;
+import helpers.RulesHelper;
 import org.openqa.selenium.By;
-import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebDriverException;
@@ -23,7 +24,7 @@ import java.time.LocalDate;
 import static helpers.WorkflowSupport.*;
 
 final class NewAnimalWorkflow {
-    static void addNewCat(
+    static String addNewCat(
             WebDriver driver, Sheet newCatSheet, int rowIndex, boolean isInitialAnimal) {
         // Implementation for adding a new cat based on the data in newCatSheet
         
@@ -63,6 +64,7 @@ final class NewAnimalWorkflow {
         String FaFFStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(34) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(34)) : "";
         String specialNeedsStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(35) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(35)) : "";
 
+        String uniqueCatName = nameofCat;
         if (hasData(newCatSheet, rowIndex)) {
             By addAnimalLink = isInitialAnimal
                     ? By.linkText("Add Animal")
@@ -83,7 +85,8 @@ final class NewAnimalWorkflow {
                                 + driver.getTitle() + " (" + driver.getCurrentUrl() + ")",
                         e);
             }
-            driver.findElement(By.name("n")).sendKeys(nameofCat);
+            uniqueCatName = CatIncrementer.findAvailableName(driver, nameofCat);
+            driver.findElement(By.name("n")).sendKeys(uniqueCatName);
             driver.findElement(By.name("as")).sendKeys(AliasofCat);
             FormHelper.selectOptionalDropdown(driver, "b", breed);
             FormHelper.selectOptionalDropdown(driver, "at", catType);
@@ -95,10 +98,12 @@ final class NewAnimalWorkflow {
             }
             FormHelper.selectOptionalDropdown(driver, "st", catStatus);
             String normalizedCatStatus = catStatus.trim();
-            if (statusChangeDate != null
-                    && !normalizedCatStatus.isEmpty()
-                    && !"Awaiting Medical Clearance".equalsIgnoreCase(normalizedCatStatus)) {
-                DateHelper.enterDateText(driver, "std", statusChangeDate, false);
+            if (RulesHelper.shouldEnterStatusChangeDate(normalizedCatStatus)) {
+                DateHelper.enterDateText(
+                        driver,
+                        "std",
+                        RulesHelper.statusChangeDate(statusChangeDate, LocalDate.now()),
+                        false);
             }
             FormHelper.selectOptionalDropdown(driver, "g", gender);
             FormHelper.selectOptionalDropdown(driver, "pc", catColor);
@@ -123,8 +128,13 @@ final class NewAnimalWorkflow {
             
             //driver.findElement(By.cssSelector("label[for='e']")).click();
 
-            if ("Yes".equals(DOBest)) {
-                ((JavascriptExecutor) driver).executeScript("document.getElementsByName('e')[0].click();");
+            if ("Yes".equalsIgnoreCase(DOBest.trim())) {
+                FormHelper.setCheckbox(driver, "e", true);
+                if (!driver.findElement(By.name("e")).isSelected()) {
+                    throw new IllegalStateException(
+                            "Could not check Estimated Birthday/Age for New Intake - Add row "
+                                    + (rowIndex + 1) + ".");
+                }
             }
 
             if ("Yes".equals(goodChildrenStat)) {
@@ -196,5 +206,6 @@ final class NewAnimalWorkflow {
                 throw failure;
             }
         }
+        return uniqueCatName;
     }
 }

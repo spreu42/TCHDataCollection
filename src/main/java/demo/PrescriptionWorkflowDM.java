@@ -27,6 +27,10 @@ final class PrescriptionWorkflowDM {
         private String currentAnimalName;
         private final Map<String, String> animalProfileUrls = new HashMap<>();
 
+        void resetAfterFailure() {
+            currentAnimalName = null;
+        }
+
         void addPrescription(WebDriver driver, Sheet prescriptionSheet, int rowIndex) {
             String catName = getCellValueAsString(getCell(prescriptionSheet, rowIndex, 0)).trim();
             if (currentAnimalName == null || !currentAnimalName.equalsIgnoreCase(catName)) {

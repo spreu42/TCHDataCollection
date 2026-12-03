@@ -59,20 +59,63 @@ The production New Animal workflow does not submit Species or Code because
 those fields are absent from its form; the spreadsheet columns remain in place
 to keep the demo and production intake layouts aligned. The production
 workbook's `Data Validation` sheet contains the supplied New Animal,
-Check-In, Medical Procedure, Medical Check-Up, Prescriptions, and Vaccinations
-dropdown options, including the 242 production medication choices.
+Check-In, Medical Procedure, Medical Check-Up, Prescriptions, Vaccinations,
+and Diagnostics dropdown options, including the 242 production medication
+choices and per-Test Diagnostic result choices.
 For production vaccinations, the workbook's single Vaccine Type value maps to
 the corresponding checkbox on the site.
+The Diagnostics sheet (Cat Name, Needed or Given?, Date, Test, Result, Vet, Vet
+Clinic, General Comments, Hidden Comments) opens the Diagnostic Test History
+from the animal's profile. A `Given` row updates the matching `Needed` entry
+(same Test with a Date Needed) when one exists; otherwise a new record is added.
+For every animal on the Check-In sheet, a Needed `Combo (FIV & FeLV) test` row
+is generated unless that test is already marked Given on the Diagnostics sheet
+for this run. A DOB from a matching New Animal row is used when available; cats
+checked in on or before their ninth-week birthday are due on that birthday,
+while older cats are due two weeks after Check-In. If DOB is unavailable, the
+default is two weeks after Check-In. A date already entered on a matching
+Needed Diagnostics row is preserved.
+For New Animal rows in production, a Needed `Spaying/Neutering/Microchip
+Insertion` procedure and first RCP vaccination are generated using the shared
+date rules. Entering either `Microchip insertion` or `Spaying/Neutering`
+individually suppresses the combined procedure row. The first vaccine is
+`RCP - kitten A` for cats under six months and `RCP - adult initial` otherwise.
+Manual dates override calculated dates, and matching Performed/Given rows
+suppress generated entries. These two automatic rules are production-only
+until the demo workbook's procedure and vaccine mappings are defined.
+When Quick Search assigns a different name to a new cat, matching animal-name
+assignments in the other workflow sheets are replaced before those workflows
+run. This includes semicolon-separated Check-In names and the optional litter
+mother; free-text comments and New Animal rows are not changed. Duplicate
+requested names on New Intake - Add are rejected because their downstream
+assignments cannot be safely distinguished.
+When a matching Needed procedure, diagnostic test, or vaccination exists, a
+Performed/Given row updates it; if none exists, the workflow adds a new record.
+The Result dropdown depends on the selected Test; its supplied choices are
+captured as dependent lists in the Data Validation tab. Tests marked `NA` have
+no result choices. The demo version (`DiagnosticsWorkflowDM`) is untested.
+The `Updates` sheet applies nonblank fields to existing cats after New Animal
+entries are processed and before Check-In and medical-history rows. Its columns
+are Current Name, New Name, Primary Breed, Status, Gender, Primary Color,
+Status Change Date, Ready to be Adopted, and Display on the Web. Blank update
+cells leave profile values unchanged. A rename appends the previous name to
+Aliases using `; `, increments the requested name if Quick Search finds a
+collision, and replaces that cat's old name in remaining workflow assignments.
+Dropdowns and date validation are included in both workbook templates.
 
 Demo workflows are under `src/main/java/demo/` and end in `DM`; production
 workflows with their original class names are under `src/main/java/prod/`.
 Both use the shared utilities under `src/main/java/helpers/`, including
 `WorkflowSupport`.
+Run `helpers.RulesHelper` from an IDE (or pass `--list`) to print the current
+processing-rule catalog. Rules marked as awaiting criteria are documented but
+do not calculate or apply a default yet.
 
 Each populated workflow sheet is processed independently, one data row at a
 time. New Animal, Check-In (including the optional Littermates? workflow),
-Medical Procedure, Vaccinations, Medical Check-Up, and Prescriptions rows are
-processed in spreadsheet order. For a litter row, column Q must be `Yes`, `No`,
+Medical Procedure, Vaccinations, Diagnostics, Medical Check-Up, and
+Prescriptions rows are processed in spreadsheet order. For a litter row,
+column Q must be `Yes`, `No`,
 or blank. When it is `Yes` and column R identifies the mother, the program
 starts the litter entry from her record. If she is also listed in column B, she
 is omitted from the litter information; otherwise, all cats in column B are
@@ -80,11 +123,15 @@ added as her kittens. Column R may be blank for a litter without a mother; in
 that case, the program starts from the first cat in column B and adds all listed
 cats to the litter. The litter record is submitted before the row's Check-In
 record. Consecutive
-prescriptions for the same animal reuse its current history page. After a row's
-submission is confirmed, that row is deleted and the workbook is saved
-immediately, so a later failure does not leave already-completed rows queued
-for resubmission. Rows that fail validation or submission remain in the
-workbook. Rows whose animal-name cell contains the template placeholder
+prescriptions for the same animal reuse its current history page. The Check-In
+By field defaults to `Data Collection` when its spreadsheet cell is blank; an
+explicitly entered name is preserved. Before
+processing a sheet, populated rows are compacted upward in their existing
+order. After a row's submission is confirmed, that row is deleted and the
+workbook is saved immediately, so a later failure does not leave
+already-completed rows queued for resubmission. A row that fails is logged and
+left in the workbook while processing continues with the next entry. Rows
+whose animal-name cell contains the template placeholder
 `All Fields` are skipped with a diagnostic message.
 The Litter Information and Add a Litter controls are each awaited for up to 10
 seconds, checking once per second. The Litter History panel is embedded in the
@@ -94,6 +141,19 @@ On the New Intake - Add sheet, the first cat uses the `Add Animal` link and
 subsequent cats use the `Add Another Animal` image link.
 This selection is based on rows processed during the current run; after a
 restart, the first remaining row is treated as the initial cat.
+Before submission, the New Animal workflow checks Quick Search for an exact
+name match. If the name is already in use, it tries the next numeric suffix
+(for example, `Bobby`, `Bobby2`, `Bobby3`) and enters the first unused name.
+This applies only when adding new cats.
+Before updating an existing cat in another workflow, the program verifies that
+Current/Last Location is `"O" Street Shelter`, `Foster a Feline Friend`,
+`Foster Home`, `Long-Term Foster`, or `Short-Term Foster`. Missing or other
+locations stop that row before any update is submitted; New Animal entries are
+not subject to this check. A returned cat whose location is `With Adopter` is
+handled through Check-In, not New Animal. That row must request a move, select
+an approved destination, and assign a room before submission. The existing
+Check-In diagnostic rule adds the Combo test; returned cats do not receive the
+new-cat procedure or automatic vaccine entries.
 When a New Intake - Add row reaches the Similar Animals page, the error output
 includes the page title and URL and saves a screenshot under the system
 temporary directory in `tch-workflow-failures`; the exact screenshot path is
@@ -111,4 +171,7 @@ completed rows must be saved back to the file.
 
 ## Future investigation
 
+- Validate current location and returned-cat placement for every cat in a
+  multi-cat Check-In row and for a separately named litter mother. This is
+  deferred; the current workflow checks only the first Check-In cat.
 - Investigate using AI OCR to read medical intake forms directly from fax.

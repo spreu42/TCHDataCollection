@@ -5,6 +5,7 @@ import helpers.AutocompleteHelper;
 import helpers.FormHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.NoAlertPresentException;
 import org.openqa.selenium.OutputType;
 import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.TakesScreenshot;
@@ -82,6 +83,16 @@ public final class WorkflowSupport {
     }
 
     public static void openAnimalFromSearch(WebDriver driver, String animalName, String sourceCell) {
+        openAnimalFromSearch(driver, animalName, sourceCell, false);
+    }
+
+    public static String openAnimalFromCheckInSearch(
+            WebDriver driver, String animalName, String sourceCell) {
+        return openAnimalFromSearch(driver, animalName, sourceCell, true);
+    }
+
+    private static String openAnimalFromSearch(
+            WebDriver driver, String animalName, String sourceCell, boolean checkInSearch) {
         String normalizedName = animalName == null ? "" : animalName.trim();
         if (normalizedName.isEmpty()) {
             throw new IllegalArgumentException("Animal name is blank in " + sourceCell + ".");
@@ -105,6 +116,33 @@ public final class WorkflowSupport {
         AutocompleteHelper.selectMatchingSuggestion(
                 driver, suggestions, normalizedName, "Quick Search for " + sourceCell);
         wait.until(ExpectedConditions.presenceOfElementLocated(By.name("history")));
+
+        By currentLocationLocator = By.cssSelector("#r > span#t + span");
+        WebElement currentLocationElement;
+        try {
+            currentLocationElement = wait.until(
+                    ExpectedConditions.presenceOfElementLocated(currentLocationLocator));
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(
+                    "Could not verify Current/Last Location for cat '" + normalizedName
+                            + "' from " + sourceCell + ".",
+                    e);
+        }
+
+        String currentLocation = currentLocationElement.getDomProperty("textContent");
+        boolean approvedLocation = RulesHelper.isApprovedExistingCatLocation(currentLocation);
+        boolean returnedCatOnCheckIn = checkInSearch
+                && RulesHelper.isReturnedCatLocation(currentLocation);
+        if (!approvedLocation && !returnedCatOnCheckIn) {
+            String displayedLocation = currentLocation == null || currentLocation.trim().isEmpty()
+                    ? "<blank>"
+                    : currentLocation.trim();
+            throw new IllegalStateException(
+                    "Refusing to update cat '" + normalizedName + "' from " + sourceCell
+                            + ": Current/Last Location is '" + displayedLocation
+                            + "'. Approved locations: " + RulesHelper.getApprovedExistingCatLocations());
+        }
+        return currentLocation == null ? "" : currentLocation.trim();
     }
 
     public static Cell getCell(Sheet sheet, int rowIndex, int columnIndex) {
@@ -241,6 +279,40 @@ public final class WorkflowSupport {
                             + driver.getCurrentUrl(),
                     e);
         }
+    }
+
+    public static void waitForFormSubmission(WebDriver driver, WebElement submitButton, String formUrl,
+            String workflowName, int spreadsheetRow, String action) {
+        try {
+            new WebDriverWait(driver, Duration.ofSeconds(15)).until(currentDriver -> {
+                if (!formUrl.equals(currentDriver.getCurrentUrl())) {
+                    return true;
+                }
+                try {
+                    return !submitButton.isDisplayed();
+                } catch (StaleElementReferenceException e) {
+                    return true;
+                }
+            });
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(
+                    workflowName + " row " + spreadsheetRow
+                            + " was not confirmed after clicking " + action + ". Current URL: "
+                            + driver.getCurrentUrl(),
+                    e);
+        }
+    }
+
+    public static void recoverAfterWorkflowFailure(WebDriver driver, String animalSearchUrl) {
+        try {
+            driver.switchTo().alert().dismiss();
+        } catch (NoAlertPresentException ignored) {
+            // No blocking browser alert is present.
+        }
+
+        driver.navigate().to(animalSearchUrl);
+        new WebDriverWait(driver, Duration.ofSeconds(10))
+                .until(ExpectedConditions.visibilityOfElementLocated(By.id("s")));
     }
 
     public static void printPageSnapshot(WebDriver driver, String label) {

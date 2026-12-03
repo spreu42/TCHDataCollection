@@ -2,6 +2,7 @@ package demo;
 
 import helpers.DateHelper;
 import helpers.FormHelper;
+import helpers.RulesHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.Alert;
 import org.openqa.selenium.JavascriptExecutor;
@@ -65,19 +66,17 @@ final class CheckInWorkflowDM {
         String checkinType = getCellValueAsString(getCell(checkinSheet, rowIndex, 6));
         Cell checkinDateCell = getCell(checkinSheet, rowIndex, 7);
         LocalDate checkinDate = checkinDateCell == null ? null : DateHelper.getCellValueAsDate(checkinDateCell);
-        String checker = getCellValueAsString(getCell(checkinSheet, rowIndex, 8));
+        String checker = RulesHelper.checkedInBy(
+                getCellValueAsString(getCell(checkinSheet, rowIndex, 8)));
         String sheltAnCounts = getCellValueAsString(getCell(checkinSheet, rowIndex, 9));
-        String genComments = getCellValueAsString(getCell(checkinSheet, rowIndex, 10));
+        String genComments = RulesHelper.checkInGeneralComments(
+                getCellValueAsString(getCell(checkinSheet, rowIndex, 10)), surrReason);
         String hidComments = getCellValueAsString(getCell(checkinSheet, rowIndex, 11));
         String move = getCellValueAsString(getCell(checkinSheet, rowIndex, 12));
         String currentlyWith = getCellValueAsString(getCell(checkinSheet, rowIndex, 13));
         String location = getCellValueAsString(getCell(checkinSheet, rowIndex, 14));
         String subLocation = getCellValueAsString(getCell(checkinSheet, rowIndex, 15));
         LocalDate today = LocalDate.now();
-
-        if (addLitter) {
-            LitterWorkflowDM.addLitter(driver, catList, motherName, spreadsheetRow);
-        }
 
         if (hasCheckInCatNames(checkinSheet, rowIndex)) {
             if (!addLitter
@@ -96,8 +95,18 @@ final class CheckInWorkflowDM {
                             e);
                 }
             } else {
-                openAnimalFromSearch(
-                        driver, catList.get(0), "New Intake - Check-In!B" + spreadsheetRow);
+                String checkInSource = "New Intake - Check-In!B" + spreadsheetRow;
+                String currentLocation = openAnimalFromCheckInSearch(
+                        driver, catList.get(0), checkInSource);
+                RulesHelper.validateReturnedCatPlacement(
+                            currentLocation, move, location, subLocation, checkInSource);
+                if (addLitter) {
+                    LitterWorkflowDM.addLitter(driver, catList, motherName, spreadsheetRow);
+                    currentLocation = openAnimalFromCheckInSearch(
+                            driver, catList.get(0), checkInSource);
+                    RulesHelper.validateReturnedCatPlacement(
+                            currentLocation, move, location, subLocation, checkInSource);
+                }
                 openAnimalHistoryAddForm(
                         driver, catList.get(0), "Check-In History", "check.php", "Add a Check-In").click();
             }

@@ -1,5 +1,7 @@
 package helpers;
 
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -23,7 +25,12 @@ public final class SpreadsheetRowHelper {
             Workbook workbook,
             File workbookFile,
             IntPredicate hasData,
-            IntConsumer processRow) throws IOException {
+            IntConsumer processRow,
+            Runnable recoverAfterFailure) throws IOException {
+        if (compactRows(sheet)) {
+            saveWorkbook(workbook, workbookFile.toPath());
+        }
+
         int rowIndex = 1;
         while (rowIndex <= sheet.getLastRowNum()) {
             Row row = sheet.getRow(rowIndex);
@@ -32,10 +39,75 @@ public final class SpreadsheetRowHelper {
                 continue;
             }
 
-            processRow.accept(rowIndex);
+            try {
+                processRow.accept(rowIndex);
+            } catch (RuntimeException failure) {
+                System.err.println(
+                        "[Workflow failure] " + sheet.getSheetName() + " row " + (rowIndex + 1)
+                                + " was left on the worksheet; continuing. Check the site before retrying "
+                                + "if submission status is uncertain. " + failure.getMessage());
+                failure.printStackTrace(System.err);
+                try {
+                    recoverAfterFailure.run();
+                } catch (RuntimeException recoveryFailure) {
+                    recoveryFailure.addSuppressed(failure);
+                    throw new IllegalStateException(
+                            "Could not recover after " + sheet.getSheetName() + " row "
+                                    + (rowIndex + 1) + " failed.",
+                            recoveryFailure);
+                }
+                rowIndex++;
+                continue;
+            }
+
             deleteRow(sheet, rowIndex);
             saveWorkbook(workbook, workbookFile.toPath());
         }
+    }
+
+    private static boolean compactRows(Sheet sheet) {
+        int destinationRowIndex = 1;
+        int sourceRowIndex = 1;
+        int lastRowIndex = sheet.getLastRowNum();
+        boolean compacted = false;
+
+        while (sourceRowIndex <= lastRowIndex) {
+            if (isBlankRow(sheet.getRow(sourceRowIndex))) {
+                sourceRowIndex++;
+                continue;
+            }
+
+            if (sourceRowIndex > destinationRowIndex) {
+                int rowsToMove = sourceRowIndex - destinationRowIndex;
+                sheet.shiftRows(sourceRowIndex, lastRowIndex, -rowsToMove);
+                lastRowIndex = sheet.getLastRowNum();
+                sourceRowIndex = destinationRowIndex;
+                compacted = true;
+            }
+
+            destinationRowIndex++;
+            sourceRowIndex++;
+        }
+
+        return compacted;
+    }
+
+    private static boolean isBlankRow(Row row) {
+        if (row == null) {
+            return true;
+        }
+
+        for (Cell cell : row) {
+            CellType cellType = cell.getCellType();
+            if (cellType == CellType.STRING) {
+                if (!cell.getStringCellValue().trim().isEmpty()) {
+                    return false;
+                }
+            } else if (cellType != CellType.BLANK && cellType != CellType._NONE) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static void ensureWorkbookClosed(File workbookFile) {
@@ -47,6 +119,10 @@ public final class SpreadsheetRowHelper {
                                 + " in Excel before running this program so completed rows can be saved. "
                             + "If Excel is closed and this lock file is stale, verify that first.");
         }
+    }
+
+    public static void saveWorkbookNow(Workbook workbook, File workbookFile) throws IOException {
+        saveWorkbook(workbook, workbookFile.toPath());
     }
 
     private static void deleteRow(Sheet sheet, int rowIndex) {

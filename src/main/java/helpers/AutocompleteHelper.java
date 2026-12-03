@@ -50,7 +50,7 @@ public final class AutocompleteHelper {
         }
     }
 
-    private static boolean matchesName(String suggestionText, String expectedName) {
+    static boolean matchesName(String suggestionText, String expectedName) {
         String normalizedSuggestion = suggestionText == null ? "" : suggestionText.trim();
         return normalizedSuggestion.equalsIgnoreCase(expectedName)
                 || normalizedSuggestion.regionMatches(

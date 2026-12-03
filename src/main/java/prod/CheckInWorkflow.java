@@ -2,6 +2,7 @@ package prod;
 
 import helpers.DateHelper;
 import helpers.FormHelper;
+import helpers.RulesHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.Alert;
 import org.openqa.selenium.JavascriptExecutor;
@@ -65,19 +66,17 @@ final class CheckInWorkflow {
         String checkinType = getCellValueAsString(getCell(checkinSheet, rowIndex, 6));
         Cell checkinDateCell = getCell(checkinSheet, rowIndex, 7);
         LocalDate checkinDate = checkinDateCell == null ? null : DateHelper.getCellValueAsDate(checkinDateCell);
-        String checker = getCellValueAsString(getCell(checkinSheet, rowIndex, 8));
+        String checker = RulesHelper.checkedInBy(
+                getCellValueAsString(getCell(checkinSheet, rowIndex, 8)));
         String sheltAnCounts = getCellValueAsString(getCell(checkinSheet, rowIndex, 9));
-        String genComments = getCellValueAsString(getCell(checkinSheet, rowIndex, 10));
+        String genComments = RulesHelper.checkInGeneralComments(
+                getCellValueAsString(getCell(checkinSheet, rowIndex, 10)), surrReason);
         String hidComments = getCellValueAsString(getCell(checkinSheet, rowIndex, 11));
         String move = getCellValueAsString(getCell(checkinSheet, rowIndex, 12));
         String currentlyWith = getCellValueAsString(getCell(checkinSheet, rowIndex, 13));
         String location = getCellValueAsString(getCell(checkinSheet, rowIndex, 14));
         String subLocation = getCellValueAsString(getCell(checkinSheet, rowIndex, 15));
         LocalDate today = LocalDate.now();
-
-        if (addLitter) {
-            LitterWorkflow.addLitter(driver, catList, motherName, spreadsheetRow);
-        }
 
         if (hasCheckInCatNames(checkinSheet, rowIndex)) {
             if (!addLitter
@@ -96,8 +95,18 @@ final class CheckInWorkflow {
                             e);
                 }
             } else {
-                openAnimalFromSearch(
-                        driver, catList.get(0), "New Intake - Check-In!B" + spreadsheetRow);
+                String checkInSource = "New Intake - Check-In!B" + spreadsheetRow;
+                String currentLocation = openAnimalFromCheckInSearch(
+                        driver, catList.get(0), checkInSource);
+                RulesHelper.validateReturnedCatPlacement(
+                            currentLocation, move, location, subLocation, checkInSource);
+                if (addLitter) {
+                    LitterWorkflow.addLitter(driver, catList, motherName, spreadsheetRow);
+                    currentLocation = openAnimalFromCheckInSearch(
+                            driver, catList.get(0), checkInSource);
+                    RulesHelper.validateReturnedCatPlacement(
+                            currentLocation, move, location, subLocation, checkInSource);
+                }
                 openAnimalHistoryAddForm(
                         driver, catList.get(0), "Check-In History", "check.php", "Add a Check-In").click();
             }
@@ -140,6 +149,7 @@ final class CheckInWorkflow {
             FormHelper.selectOptionalDropdown(driver, "sacs", sheltAnCounts);
             FormHelper.enterText(driver, "gc", genComments);
             FormHelper.enterText(driver, "hc", hidComments);
+            verifyCheckInCheckerAndComments(driver, checker, genComments, spreadsheetRow);
             
             //Process a move
             if ("Yes".equalsIgnoreCase(move.trim()) || "Y".equalsIgnoreCase(move.trim())) {
@@ -224,6 +234,35 @@ final class CheckInWorkflow {
             }
         }
 
+    }
+
+    private static void verifyCheckInCheckerAndComments(
+            WebDriver driver, String expectedChecker, String expectedComments, int spreadsheetRow) {
+        Select checkerSelect = new Select(driver.findElement(By.name("cb")));
+        WebElement selectedChecker = checkerSelect.getFirstSelectedOption();
+        String actualChecker = selectedChecker.getText().trim();
+        if (!expectedChecker.equals(actualChecker)) {
+            throw new IllegalStateException(
+                    "Check-In row " + spreadsheetRow + " selected Checked-In By '"
+                            + actualChecker + "' instead of '" + expectedChecker + "'.");
+        }
+
+        String selectedCheckerValue = selectedChecker.getDomProperty("value");
+        String submittedCheckerValue = getCheckInSubmissionField(driver, "cb");
+        if (selectedCheckerValue == null || !selectedCheckerValue.equals(submittedCheckerValue)) {
+            throw new IllegalStateException(
+                    "Check-In row " + spreadsheetRow
+                            + " has a Checked-In By value that is missing from the submitted form.");
+        }
+
+        String actualComments = driver.findElement(By.name("gc")).getDomProperty("value");
+        actualComments = actualComments == null ? "" : actualComments;
+        if (!expectedComments.equals(actualComments)
+                || !expectedComments.equals(getCheckInSubmissionField(driver, "gc"))) {
+            throw new IllegalStateException(
+                    "Check-In row " + spreadsheetRow
+                            + " General Comments do not match the value in the submitted form.");
+        }
     }
 
     private static void verifyCheckInPersonLinks(

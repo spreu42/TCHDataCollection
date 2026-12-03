@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static helpers.WorkflowSupport.captureScreenshot;
-import static helpers.WorkflowSupport.openAnimalFromSearch;
+import static helpers.WorkflowSupport.openAnimalFromCheckInSearch;
 import static helpers.WorkflowSupport.printPageSnapshot;
 import static helpers.WorkflowSupport.selectPersonFromAutocomplete;
 import static helpers.WorkflowSupport.waitForFormSubmission;
@@ -60,7 +60,7 @@ final class LitterWorkflow {
     static void addLitter(
             WebDriver driver, List<String> catNames, String motherName, int spreadsheetRow) {
         String searchName = motherName.isEmpty() ? catNames.get(0) : motherName;
-        openAnimalFromSearch(
+        openAnimalFromCheckInSearch(
                 driver,
                 searchName,
                 "New Intake - Check-In!" + (motherName.isEmpty() ? "B" : "R") + spreadsheetRow);

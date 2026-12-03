@@ -1,7 +1,9 @@
 package demo;
 
+import helpers.CatIncrementer;
 import helpers.DateHelper;
 import helpers.FormHelper;
+import helpers.RulesHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.TimeoutException;
@@ -23,7 +25,7 @@ import java.time.LocalDate;
 import static helpers.WorkflowSupport.*;
 
 final class NewAnimalWorkflowDM {
-    static void addNewCat(
+    static String addNewCat(
             WebDriver driver, Sheet newCatSheet, int rowIndex, boolean isInitialAnimal) {
         // Implementation for adding a new cat based on the data in newCatSheet
         
@@ -59,6 +61,7 @@ final class NewAnimalWorkflowDM {
         String litterTrainStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(28) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(28)) : "";
         String specialNeedsStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(29) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(29)) : "";
 
+        String uniqueCatName = nameofCat;
         if (hasData(newCatSheet, rowIndex)) {
             By addAnimalLink = isInitialAnimal
                     ? By.linkText("Add Animal")
@@ -79,7 +82,8 @@ final class NewAnimalWorkflowDM {
                                 + driver.getTitle() + " (" + driver.getCurrentUrl() + ")",
                         e);
             }
-            driver.findElement(By.name("n")).sendKeys(nameofCat);
+            uniqueCatName = CatIncrementer.findAvailableName(driver, nameofCat);
+            driver.findElement(By.name("n")).sendKeys(uniqueCatName);
             driver.findElement(By.name("as")).sendKeys(AliasofCat);
             driver.findElement(By.cssSelector("div[id='content'] select[name='s']")).sendKeys(species);
             driver.findElement(By.name("b")).sendKeys(breed);
@@ -92,8 +96,12 @@ final class NewAnimalWorkflowDM {
                 FormHelper.setCheckbox(driver, "sw", true);
             }
             driver.findElement(By.name("st")).sendKeys(catStatus);
-            if (statusChangeDate != null) {
-                DateHelper.enterDateText(driver, "std", statusChangeDate, false);
+            if (RulesHelper.shouldEnterStatusChangeDate(catStatus)) {
+                DateHelper.enterDateText(
+                        driver,
+                        "std",
+                        RulesHelper.statusChangeDate(statusChangeDate, LocalDate.now()),
+                        false);
             }
             driver.findElement(By.name("g")).sendKeys(gender);
             driver.findElement(By.name("pc")).sendKeys(catColor);
@@ -173,5 +181,6 @@ final class NewAnimalWorkflowDM {
                 throw failure;
             }
         }
+        return uniqueCatName;
     }
 }

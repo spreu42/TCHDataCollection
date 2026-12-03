@@ -1,6 +1,11 @@
 package demo;
 
 import helpers.WorkflowSupport;
+import helpers.AnimalNameHelper;
+import helpers.DateHelper;
+import helpers.DiagnosticRuleHelper;
+import helpers.UpdatesSheetHelper;
+import helpers.UpdatesWorkflow;
 import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
@@ -14,8 +19,11 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import helpers.SpreadsheetRowHelper;
 
@@ -34,9 +42,13 @@ public class FurstTestDM {
             Sheet newCatSheet = workbook.getSheet("New Intake - Add");
             Sheet checkinSheet = workbook.getSheet("New Intake - Check-In");
             Sheet vaccSheet = workbook.getSheet("Vaccinations");
+            Sheet diagSheet = workbook.getSheet("Diagnostics");
             Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
             Sheet procedureSheet = workbook.getSheet("Medical Procedure");
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
+            Sheet updatesSheet = UpdatesSheetHelper.requireUpdatesSheet(workbook);
+
+            AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
 
             WebDriver driver = new ChromeDriver();
             try {
@@ -50,8 +62,12 @@ public class FurstTestDM {
                 driver.findElement(By.id("submit")).click();
                 wait.until(ExpectedConditions.elementToBeClickable(
                         By.cssSelector("a[href='/as/']"))).click();
+                Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
+                        driver, "https://ishelter.demoshelters.com/as/");
 
                 List<String> addedAnimalNames = new ArrayList<>();
+                Map<String, LocalDate> addedAnimalBirthDates = new LinkedHashMap<>();
+                Map<String, String> requestedToAssignedNames = new LinkedHashMap<>();
                 int countedNewAnimalRows = 0;
                 for (int rowIndex = 1; rowIndex <= newCatSheet.getLastRowNum(); rowIndex++) {
                     if (WorkflowSupport.hasData(newCatSheet, rowIndex)) {
@@ -69,18 +85,43 @@ public class FurstTestDM {
                             String animalName = WorkflowSupport
                                     .getCellValueAsString(WorkflowSupport.getCell(newCatSheet, rowIndex, 0))
                                     .trim();
-                            NewAnimalWorkflowDM.addNewCat(
+                            LocalDate dateOfBirth = DateHelper.getCellValueAsDate(
+                                    WorkflowSupport.getCell(newCatSheet, rowIndex, 16));
+                            String assignedName = NewAnimalWorkflowDM.addNewCat(
                                     driver,
                                     newCatSheet,
                                     rowIndex,
                                     remainingNewAnimalRows[0] == totalNewAnimalRows);
-                            addedAnimalNames.add(animalName);
+                            requestedToAssignedNames.put(animalName, assignedName);
+                            addedAnimalNames.add(assignedName);
+                            addedAnimalBirthDates.put(assignedName, dateOfBirth);
                             remainingNewAnimalRows[0]--;
-                        });
+                        },
+                        rowFailureRecovery);
+
+                if (AnimalNameHelper.replaceAnimalNameAssignments(workbook, requestedToAssignedNames)) {
+                    SpreadsheetRowHelper.saveWorkbookNow(workbook, workbookFile);
+                }
+
+                SpreadsheetRowHelper.processRows(
+                        updatesSheet,
+                        workbook,
+                        workbookFile,
+                        rowIndex -> UpdatesWorkflow.hasData(updatesSheet, rowIndex),
+                        rowIndex -> UpdatesWorkflow.updateExistingCat(
+                                driver, updatesSheet, rowIndex, workbook),
+                        rowFailureRecovery);
 
                 String newlyAddedAnimalName = addedAnimalNames.size() == 1
                         ? addedAnimalNames.get(0)
                         : null;
+                DiagnosticRuleHelper.addComboNeededRows(
+                        checkinSheet,
+                        diagSheet,
+                        addedAnimalBirthDates,
+                        workbook,
+                        workbookFile,
+                        LocalDate.now());
                 for (int rowIndex = 1; rowIndex <= checkinSheet.getLastRowNum(); rowIndex++) {
                     if (WorkflowSupport.hasData(checkinSheet, rowIndex)
                             && !WorkflowSupport.hasCheckInCatNames(checkinSheet, rowIndex)) {
@@ -98,6 +139,10 @@ public class FurstTestDM {
                             CheckInWorkflowDM.createCheckInRecord(
                                     driver, checkinSheet, rowIndex, directCheckInAnimalName[0]);
                             directCheckInAnimalName[0] = null;
+                        },
+                        () -> {
+                            directCheckInAnimalName[0] = null;
+                            rowFailureRecovery.run();
                         });
                 SpreadsheetRowHelper.processRows(
                         procedureSheet,
@@ -105,28 +150,43 @@ public class FurstTestDM {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 procedureSheet, "Medical Procedure", rowIndex),
-                        rowIndex -> MedicalProcedureWorkflowDM.addProcedure(driver, procedureSheet, rowIndex));
+                        rowIndex -> MedicalProcedureWorkflowDM.addProcedure(driver, procedureSheet, rowIndex),
+                        rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         vaccSheet,
                         workbook,
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 vaccSheet, "Vaccinations", rowIndex),
-                        rowIndex -> VaccinationWorkflowDM.addVaccinations(driver, vaccSheet, rowIndex));
+                        rowIndex -> VaccinationWorkflowDM.addVaccinations(driver, vaccSheet, rowIndex),
+                        rowFailureRecovery);
+                SpreadsheetRowHelper.processRows(
+                        diagSheet,
+                        workbook,
+                        workbookFile,
+                        rowIndex -> WorkflowSupport.hasMedicalRecordData(
+                                diagSheet, "Diagnostics", rowIndex),
+                        rowIndex -> DiagnosticsWorkflowDM.addDiagnostics(driver, diagSheet, rowIndex),
+                        rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         medCheckSheet,
                         workbook,
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 medCheckSheet, "Medical Check-Up", rowIndex),
-                        rowIndex -> MedicalCheckUpWorkflowDM.addMedCheck(driver, medCheckSheet, rowIndex));
+                        rowIndex -> MedicalCheckUpWorkflowDM.addMedCheck(driver, medCheckSheet, rowIndex),
+                        rowFailureRecovery);
                 PrescriptionWorkflowDM.Context prescriptionContext = new PrescriptionWorkflowDM.Context();
                 SpreadsheetRowHelper.processRows(
                         prescriptionSheet,
                         workbook,
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasPrescriptionData(prescriptionSheet, rowIndex),
-                        rowIndex -> prescriptionContext.addPrescription(driver, prescriptionSheet, rowIndex));
+                        rowIndex -> prescriptionContext.addPrescription(driver, prescriptionSheet, rowIndex),
+                        () -> {
+                            prescriptionContext.resetAfterFailure();
+                            rowFailureRecovery.run();
+                        });
             } finally {
                 driver.quit();
             }

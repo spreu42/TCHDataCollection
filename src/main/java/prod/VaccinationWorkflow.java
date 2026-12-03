@@ -51,9 +51,12 @@ final class VaccinationWorkflow {
         openAnimalFromSearch(driver, catName, "Vaccinations!A" + spreadsheetRow);
         WebElement addRecordLink = openAnimalHistoryAddForm(
                 driver, catName, "Vaccination History", "vaccine.php", "Add a Vaccination Record");
-        boolean updatingNeededRecord = "Given".equalsIgnoreCase(neededOrGiven);
+        WebElement neededRecordLink = "Given".equalsIgnoreCase(neededOrGiven)
+                ? findDateNeededVaccineLink(driver, vaccType, spreadsheetRow)
+                : null;
+        boolean updatingNeededRecord = neededRecordLink != null;
         if (updatingNeededRecord) {
-            findDateNeededVaccineLink(driver, vaccType, spreadsheetRow).click();
+            neededRecordLink.click();
             WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
             wait.until(ExpectedConditions.urlContains("/vp/update.php?id="));
             wait.until(ExpectedConditions.visibilityOfElementLocated(By.name("gd")));
@@ -65,7 +68,8 @@ final class VaccinationWorkflow {
             addRecordLink.click();
         }
 
-        DateHelper.enterDateText(driver, updatingNeededRecord ? "gd" : "nd", vaccDate, true);
+        String dateFieldName = "Needed".equalsIgnoreCase(neededOrGiven) ? "nd" : "gd";
+        DateHelper.enterDateText(driver, dateFieldName, vaccDate, true);
 
         if (!updatingNeededRecord) {
             WebElement vaccineCheckbox = driver.findElement(By.cssSelector(
@@ -94,10 +98,6 @@ final class VaccinationWorkflow {
 
     private static WebElement findDateNeededVaccineLink(
             WebDriver driver, String vaccineType, int spreadsheetRow) {
-        By vaccineCells = By.cssSelector("tbody tr td[data-label='Vaccine']");
-        new WebDriverWait(driver, Duration.ofSeconds(10))
-                .until(ExpectedConditions.presenceOfElementLocated(vaccineCells));
-
         List<WebElement> matchingLinks = new ArrayList<>();
         for (WebElement row : driver.findElements(By.cssSelector("tbody tr"))) {
             List<WebElement> vaccineLabels =
@@ -120,16 +120,11 @@ final class VaccinationWorkflow {
             matchingLinks.add(recordLinks.get(0));
         }
 
-        if (matchingLinks.isEmpty()) {
-            throw new IllegalStateException(
-                    "Vaccinations row " + spreadsheetRow + " could not find a '" + vaccineType
-                            + "' history entry with a Date Needed date.");
-        }
         if (matchingLinks.size() > 1) {
             throw new IllegalStateException(
                     "Vaccinations row " + spreadsheetRow + " found multiple '" + vaccineType
                             + "' history entries with Date Needed dates.");
         }
-        return matchingLinks.get(0);
+        return matchingLinks.isEmpty() ? null : matchingLinks.get(0);
     }
 }

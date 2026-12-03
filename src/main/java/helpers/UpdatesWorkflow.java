@@ -1,0 +1,227 @@
+package helpers;
+
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.openqa.selenium.By;
+import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.WebElement;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.Select;
+import org.openqa.selenium.support.ui.WebDriverWait;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.List;
+
+public final class UpdatesWorkflow {
+    private static final int CURRENT_NAME_COLUMN = 0;
+    private static final int NEW_NAME_COLUMN = 1;
+    private static final int BREED_COLUMN = 2;
+    private static final int STATUS_COLUMN = 3;
+    private static final int GENDER_COLUMN = 4;
+    private static final int COLOR_COLUMN = 5;
+    private static final int STATUS_DATE_COLUMN = 6;
+    private static final int READY_TO_ADOPT_COLUMN = 7;
+    private static final int DISPLAY_ON_WEB_COLUMN = 8;
+    private static final String ALIAS_SEPARATOR = "; ";
+
+    private UpdatesWorkflow() {
+    }
+
+    public static boolean hasData(Sheet sheet, int rowIndex) {
+        Row row = sheet.getRow(rowIndex);
+        if (row == null) {
+            return false;
+        }
+        for (int columnIndex = CURRENT_NAME_COLUMN;
+                columnIndex <= DISPLAY_ON_WEB_COLUMN;
+                columnIndex++) {
+            if (!WorkflowSupport.getCellValueAsString(
+                    row.getCell(columnIndex)).trim().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void updateExistingCat(
+            WebDriver driver, Sheet updatesSheet, int rowIndex, Workbook workbook) {
+        String sourceCell = "Updates row " + (rowIndex + 1);
+        String currentName = getValue(updatesSheet, rowIndex, CURRENT_NAME_COLUMN).trim();
+        if (currentName.isEmpty()) {
+            throw new IllegalArgumentException(
+                    sourceCell + " must include a Current Name to identify the cat.");
+        }
+        if (!hasUpdateValue(updatesSheet, rowIndex)) {
+            throw new IllegalArgumentException(
+                    sourceCell + " has no update values; enter at least one field to change.");
+        }
+
+        WorkflowSupport.openAnimalFromSearch(driver, currentName, sourceCell);
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+        WebElement nameField = wait.until(
+                ExpectedConditions.visibilityOfElementLocated(By.name("n")));
+        String profileName = valueOf(nameField).trim();
+        if (!currentName.equalsIgnoreCase(profileName)) {
+            throw new IllegalStateException(
+                    sourceCell + " searched for '" + currentName
+                            + "', but the opened profile contains the name '" + profileName + "'.");
+        }
+
+        String requestedName = getValue(updatesSheet, rowIndex, NEW_NAME_COLUMN).trim();
+        String assignedName = profileName;
+        if (!requestedName.isEmpty()) {
+            assignedName = requestedName.equalsIgnoreCase(profileName)
+                    ? requestedName
+                    : CatIncrementer.findAvailableName(driver, requestedName);
+            if (!assignedName.equals(profileName)) {
+                WebElement aliasesField = driver.findElement(By.name("as"));
+                if (!requestedName.equalsIgnoreCase(profileName)) {
+                    String existingAliases = valueOf(aliasesField);
+                    aliasesField.clear();
+                    aliasesField.sendKeys(appendAlias(
+                            existingAliases, profileName));
+                }
+                nameField.clear();
+                nameField.sendKeys(assignedName);
+                if (!assignedName.equals(valueOf(nameField))) {
+                    throw new IllegalStateException(
+                            "Could not enter the assigned name '" + assignedName
+                                    + "' on " + sourceCell + ".");
+                }
+            }
+        }
+
+        selectOptionalValue(driver, "b", getValue(updatesSheet, rowIndex, BREED_COLUMN));
+
+        String status = getValue(updatesSheet, rowIndex, STATUS_COLUMN).trim();
+        if (!status.isEmpty()) {
+            FormHelper.selectOptionalDropdown(driver, "st", status);
+        }
+        LocalDate overrideDate = status.isEmpty()
+                || RulesHelper.shouldEnterStatusChangeDate(status)
+                ? getDateValue(updatesSheet, rowIndex, STATUS_DATE_COLUMN)
+                : null;
+        String statusForDate = status.isEmpty()
+                ? new Select(driver.findElement(By.name("st")))
+                        .getFirstSelectedOption().getText().trim()
+                : status;
+        if (RulesHelper.shouldEnterStatusChangeDate(statusForDate)
+                && (!status.isEmpty() || overrideDate != null)) {
+            LocalDate dateToEnter = status.isEmpty()
+                    ? overrideDate
+                    : RulesHelper.statusChangeDate(overrideDate, LocalDate.now());
+            DateHelper.enterDateText(driver, "std", dateToEnter, false);
+        }
+
+        selectOptionalValue(driver, "g", getValue(updatesSheet, rowIndex, GENDER_COLUMN));
+        selectOptionalValue(driver, "pc", getValue(updatesSheet, rowIndex, COLOR_COLUMN));
+        setOptionalCheckbox(
+                driver, "rta", getValue(updatesSheet, rowIndex, READY_TO_ADOPT_COLUMN), sourceCell);
+        setOptionalCheckbox(
+                driver, "sw", getValue(updatesSheet, rowIndex, DISPLAY_ON_WEB_COLUMN), sourceCell);
+
+        WebElement profileForm = findProfileForm(nameField, sourceCell);
+        WebElement submitButton = findProfileSubmitButton(profileForm, sourceCell);
+        String formUrl = driver.getCurrentUrl();
+        new WebDriverWait(driver, Duration.ofSeconds(10))
+                .until(ExpectedConditions.elementToBeClickable(submitButton))
+                .click();
+        WorkflowSupport.waitForFormSubmission(
+                driver, submitButton, formUrl, "Updates", rowIndex + 1, "Submit");
+
+        if (!profileName.equals(assignedName)) {
+            AnimalNameHelper.replaceExistingAnimalNameAssignments(
+                    workbook, Collections.singletonMap(profileName, assignedName));
+        }
+    }
+
+    private static boolean hasUpdateValue(Sheet sheet, int rowIndex) {
+        for (int columnIndex = NEW_NAME_COLUMN;
+                columnIndex <= DISPLAY_ON_WEB_COLUMN;
+                columnIndex++) {
+            if (!getValue(sheet, rowIndex, columnIndex).trim().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static WebElement findProfileForm(WebElement nameField, String sourceCell) {
+        List<WebElement> forms = nameField.findElements(By.xpath("./ancestor::form[1]"));
+        if (forms.size() != 1) {
+            throw new IllegalStateException(
+                    sourceCell + " could not identify the profile form containing the animal name.");
+        }
+        return forms.get(0);
+    }
+
+    private static WebElement findProfileSubmitButton(WebElement profileForm, String sourceCell) {
+        List<WebElement> submitButtons = profileForm.findElements(By.cssSelector(
+                "input[type='submit'][name='submit'][value='Submit']"));
+        if (submitButtons.size() != 1) {
+            throw new IllegalStateException(
+                    sourceCell + " expected one Submit button in the profile form, but found "
+                            + submitButtons.size() + ".");
+        }
+        return submitButtons.get(0);
+    }
+
+    private static String getValue(Sheet sheet, int rowIndex, int columnIndex) {
+        return WorkflowSupport.getCellValueAsString(
+                WorkflowSupport.getCell(sheet, rowIndex, columnIndex));
+    }
+
+    private static LocalDate getDateValue(Sheet sheet, int rowIndex, int columnIndex) {
+        Cell cell = WorkflowSupport.getCell(sheet, rowIndex, columnIndex);
+        if (cell == null || WorkflowSupport.getCellValueAsString(cell).trim().isEmpty()) {
+            return null;
+        }
+        LocalDate date = DateHelper.getCellValueAsDate(cell);
+        if (date == null) {
+            throw new IllegalArgumentException(
+                    "Updates row " + (rowIndex + 1)
+                            + " has a Status Change Date that is not an Excel date.");
+        }
+        return date;
+    }
+
+    private static String valueOf(WebElement element) {
+        String value = element.getDomProperty("value");
+        return value == null ? "" : value;
+    }
+
+    private static String appendAlias(String existingAliases, String currentName) {
+        String normalizedAliases = existingAliases == null ? "" : existingAliases.trim();
+        for (String alias : normalizedAliases.split(";")) {
+            if (currentName.equalsIgnoreCase(alias.trim())) {
+                return normalizedAliases;
+            }
+        }
+        return normalizedAliases.isEmpty()
+                ? currentName
+                : normalizedAliases + ALIAS_SEPARATOR + currentName;
+    }
+
+    private static void selectOptionalValue(WebDriver driver, String fieldName, String value) {
+        FormHelper.selectOptionalDropdown(driver, fieldName, value);
+    }
+
+    private static void setOptionalCheckbox(
+            WebDriver driver, String fieldName, String value, String sourceCell) {
+        String normalizedValue = value == null ? "" : value.trim();
+        if (normalizedValue.isEmpty()) {
+            return;
+        }
+        if (!"Yes".equalsIgnoreCase(normalizedValue)
+                && !"No".equalsIgnoreCase(normalizedValue)) {
+            throw new IllegalArgumentException(
+                    sourceCell + " field '" + fieldName
+                            + "' must be Yes, No, or blank, but was '" + value + "'.");
+        }
+        FormHelper.setCheckbox(driver, fieldName, "Yes".equalsIgnoreCase(normalizedValue));
+    }
+}
