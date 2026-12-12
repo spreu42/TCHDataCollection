@@ -1,0 +1,532 @@
+package launchers;
+
+import weighday.WeighDayWorkflow;
+
+import javax.imageio.ImageIO;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.ImageIcon;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.UIManager;
+import javax.swing.border.EmptyBorder;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Image;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Simple, high-contrast desktop launcher for TCH volunteers.
+ */
+public final class TCHLauncher extends JFrame {
+    private static final Color BG_COLOR = new Color(250, 247, 242);
+    private static final Color CARD_COLOR = Color.WHITE;
+    private static final Color PRIMARY_PURPLE = new Color(100, 62, 139);
+    private static final Color PRIMARY_PURPLE_DARK = new Color(83, 49, 116);
+    private static final Color SECONDARY_BG = new Color(235, 240, 242);
+    private static final Color TEXT_DARK = new Color(38, 43, 48);
+    private static final Color TEXT_MUTED = new Color(95, 104, 112);
+    private static final Color BORDER_SOFT = new Color(218, 224, 228);
+
+    private static final Font TITLE_FONT = new Font("Segoe UI", Font.BOLD, 24);
+    private static final Font SUBTITLE_FONT = new Font("Segoe UI", Font.PLAIN, 15);
+    private static final Font BUTTON_TITLE_FONT = new Font("Segoe UI", Font.BOLD, 18);
+    private static final Font BUTTON_DESC_FONT = new Font("Segoe UI", Font.PLAIN, 13);
+    private static final Font STATUS_FONT = new Font("Segoe UI", Font.BOLD, 15);
+    private static final Font LOG_FONT = new Font("Segoe UI", Font.PLAIN, 14);
+
+    private final List<JButton> actionButtons = new ArrayList<>();
+    private final JLabel statusLabel = new JLabel("Ready! Choose a workbook below when you are done in Excel.");
+    private final JProgressBar progressBar = new JProgressBar();
+    private final JTextArea activityArea = new JTextArea(6, 40);
+
+    private Path workbooksFolder;
+    private volatile boolean taskRunning = false;
+
+    public static void main(String[] args) {
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception ignored) {
+            // Fall back to default Swing look and feel.
+        }
+
+        redirectLogsToFile();
+
+        SwingUtilities.invokeLater(() -> {
+            TCHLauncher launcher = new TCHLauncher();
+            launcher.setVisible(true);
+            launcher.initializeWorkspaceOnStartup();
+        });
+    }
+
+    public TCHLauncher() {
+        super("TCH Data Collection");
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                if (taskRunning) {
+                    JOptionPane.showMessageDialog(
+                            TCHLauncher.this,
+                            "An upload is currently running.\nPlease wait until it finishes before closing.",
+                            "Upload In Progress",
+                            JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                dispose();
+                System.exit(0);
+            }
+        });
+
+        Image appIcon = loadCatIcon();
+        if (appIcon != null) {
+            setIconImage(appIcon);
+        }
+
+        JPanel root = new JPanel(new BorderLayout(0, 16));
+        root.setBackground(BG_COLOR);
+        root.setBorder(new EmptyBorder(20, 24, 20, 24));
+        setContentPane(root);
+
+        root.add(buildHeader(appIcon), BorderLayout.NORTH);
+        root.add(buildCenterPanel(), BorderLayout.CENTER);
+        root.add(buildFooter(), BorderLayout.SOUTH);
+
+        setMinimumSize(new Dimension(640, 650));
+        setSize(680, 700);
+        setLocationRelativeTo(null);
+    }
+
+    private JPanel buildHeader(Image appIcon) {
+        JPanel header = new JPanel(new BorderLayout(16, 0));
+        header.setOpaque(false);
+
+        if (appIcon != null) {
+            Image scaled = appIcon.getScaledInstance(72, 72, Image.SCALE_SMOOTH);
+            JLabel iconLabel = new JLabel(new ImageIcon(scaled));
+            header.add(iconLabel, BorderLayout.WEST);
+        }
+
+        JPanel textPanel = new JPanel();
+        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
+        textPanel.setOpaque(false);
+
+        JLabel title = new JLabel("TCH Data Collection");
+        title.setFont(TITLE_FONT);
+        title.setForeground(TEXT_DARK);
+
+        JLabel step1 = new JLabel("1. Fill out & save your workbook in Excel, then close Excel.");
+        step1.setFont(SUBTITLE_FONT);
+        step1.setForeground(TEXT_MUTED);
+
+        JLabel step2 = new JLabel("2. Click the matching button below to send it to iShelters.");
+        step2.setFont(SUBTITLE_FONT);
+        step2.setForeground(TEXT_MUTED);
+
+        textPanel.add(title);
+        textPanel.add(Box.createVerticalStrut(4));
+        textPanel.add(step1);
+        textPanel.add(step2);
+
+        header.add(textPanel, BorderLayout.CENTER);
+        return header;
+    }
+
+    private JPanel buildCenterPanel() {
+        JPanel center = new JPanel();
+        center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
+        center.setOpaque(false);
+
+        center.add(createWorkflowButton(
+                "Run DC Workbook",
+                "Sends DCWorkbook.xlsx (New intakes, medical, vaccinations, updates)",
+                () -> startWorkflow(
+                        "DC Workbook",
+                        "This will upload DCWorkbook.xlsx to iShelters.",
+                        () -> StandardShelterMaint.run(
+                                workbooksFolder.resolve(DesktopWorkspace.DC_WORKBOOK).toFile()))));
+        center.add(Box.createVerticalStrut(12));
+
+        center.add(createWorkflowButton(
+                "Run TNR Workbook",
+                "Sends TNRWorkbook.xlsx (Colonies, TNR intakes, releases, medical)",
+                () -> startWorkflow(
+                        "TNR Workbook",
+                        "This will upload TNRWorkbook.xlsx to iShelters.",
+                        () -> TNRMaint.run(
+                                workbooksFolder.resolve(DesktopWorkspace.TNR_WORKBOOK).toFile()))));
+        center.add(Box.createVerticalStrut(12));
+
+        center.add(createWorkflowButton(
+                "Run Weigh Day",
+                "Updates BlueQGreenWD.xlsx and PurpleWD.xlsx from iShelters",
+                () -> startWorkflow(
+                        "Weigh Day",
+                        "This will update your Weigh Day workbooks from iShelters.",
+                        () -> WeighDayWorkflow.syncShelterRoster(
+                                workbooksFolder.resolve(DesktopWorkspace.WEIGH_BLUE_WORKBOOK),
+                                workbooksFolder.resolve(DesktopWorkspace.WEIGH_PURPLE_WORKBOOK)))));
+        center.add(Box.createVerticalStrut(18));
+
+        center.add(buildStatusCard());
+        return center;
+    }
+
+    private JPanel buildStatusCard() {
+        JPanel card = new JPanel(new BorderLayout(0, 10));
+        card.setBackground(CARD_COLOR);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_SOFT, 1, true),
+                new EmptyBorder(14, 16, 14, 16)));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 240));
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        statusLabel.setFont(STATUS_FONT);
+        statusLabel.setForeground(PRIMARY_PURPLE_DARK);
+
+        progressBar.setIndeterminate(false);
+        progressBar.setVisible(false);
+        progressBar.setPreferredSize(new Dimension(100, 14));
+
+        JPanel top = new JPanel(new BorderLayout(0, 8));
+        top.setOpaque(false);
+        top.add(statusLabel, BorderLayout.NORTH);
+        top.add(progressBar, BorderLayout.SOUTH);
+
+        activityArea.setEditable(false);
+        activityArea.setLineWrap(true);
+        activityArea.setWrapStyleWord(true);
+        activityArea.setFont(LOG_FONT);
+        activityArea.setForeground(TEXT_DARK);
+        activityArea.setBackground(new Color(248, 250, 251));
+        activityArea.setBorder(new EmptyBorder(8, 10, 8, 10));
+
+        JScrollPane scroll = new JScrollPane(activityArea);
+        scroll.setBorder(BorderFactory.createLineBorder(BORDER_SOFT, 1));
+
+        card.add(top, BorderLayout.NORTH);
+        card.add(scroll, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel buildFooter() {
+        JPanel footer = new JPanel(new BorderLayout(12, 0));
+        footer.setOpaque(false);
+
+        JButton openFolderBtn = createUtilityButton("Open Workbooks Folder");
+        openFolderBtn.addActionListener(e -> openWorkbooksFolder());
+
+        JButton resetBtn = createUtilityButton("Get Fresh Blank Workbook...");
+        resetBtn.addActionListener(e -> promptResetWorkbook());
+
+        actionButtons.add(openFolderBtn);
+        actionButtons.add(resetBtn);
+
+        JPanel left = new JPanel();
+        left.setOpaque(false);
+        left.setLayout(new BoxLayout(left, BoxLayout.X_AXIS));
+        left.add(openFolderBtn);
+        left.add(Box.createHorizontalStrut(10));
+        left.add(resetBtn);
+
+        footer.add(left, BorderLayout.WEST);
+        return footer;
+    }
+
+    private JButton createWorkflowButton(String title, String description, Runnable onClick) {
+        JButton button = new JButton(
+                "<html><div style='text-align:left;'>"
+                        + "<span style='font-size:15pt;font-weight:bold;color:#FFFFFF;'>" + title + "</span><br/>"
+                        + "<span style='font-size:10.5pt;color:#EAE2F3;'>" + description + "</span>"
+                        + "</div></html>");
+        button.setBackground(PRIMARY_PURPLE);
+        button.setForeground(Color.WHITE);
+        button.setFocusPainted(false);
+        button.setBorder(new EmptyBorder(14, 18, 14, 18));
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 76));
+        button.setPreferredSize(new Dimension(560, 76));
+        button.setHorizontalAlignment(JButton.LEFT);
+        button.setOpaque(true);
+        button.setBorderPainted(false);
+        button.addActionListener(e -> onClick.run());
+        actionButtons.add(button);
+        return button;
+    }
+
+    private JButton createUtilityButton(String label) {
+        JButton button = new JButton(label);
+        button.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        button.setBackground(SECONDARY_BG);
+        button.setForeground(TEXT_DARK);
+        button.setFocusPainted(false);
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_SOFT, 1, true),
+                new EmptyBorder(8, 14, 8, 14)));
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setOpaque(true);
+        return button;
+    }
+
+    private void initializeWorkspaceOnStartup() {
+        try {
+            workbooksFolder = DesktopWorkspace.ensureWorkbooksInitialized();
+            appendActivity("Workbooks folder ready on Desktop: " + workbooksFolder);
+        } catch (IOException e) {
+            appendActivity("Could not set up the Desktop workbooks folder: " + e.getMessage());
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Could not create the 'TCH Workbooks' folder on your Desktop.\n"
+                            + "Details: " + e.getMessage(),
+                    "Folder Setup Error",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void startWorkflow(String workflowName, String summary, ThrowingRunnable task) {
+        if (taskRunning) {
+            return;
+        }
+        if (workbooksFolder == null) {
+            initializeWorkspaceOnStartup();
+            if (workbooksFolder == null) {
+                return;
+            }
+        }
+
+        int choice = JOptionPane.showConfirmDialog(
+                this,
+                "Ready to run " + workflowName + "?\n\n"
+                        + summary + "\n"
+                        + "Please make sure you have saved and closed your spreadsheet in Excel first.",
+                "Confirm " + workflowName,
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (choice != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        setRunningState(true, "Running " + workflowName + "… Please wait and do not close Chrome.");
+        appendActivity("Starting " + workflowName + "...");
+        appendActivity("Checking spreadsheet and opening Chrome...");
+
+        SwingWorker<Void, String> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                publish("Signing into iShelters and processing rows...");
+                task.run();
+                return null;
+            }
+
+            @Override
+            protected void process(List<String> chunks) {
+                for (String msg : chunks) {
+                    appendActivity(msg);
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    setRunningState(false, "All done! " + workflowName + " finished successfully.");
+                    appendActivity("Finished " + workflowName + " successfully! You may close Chrome now.");
+                    JOptionPane.showMessageDialog(
+                            TCHLauncher.this,
+                            workflowName + " is all done!\n\n"
+                                    + "Your updates have been saved. You may close Chrome now.",
+                            "All Done!",
+                            JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    cause.printStackTrace(System.err);
+                    String friendlyMessage = toFriendlyErrorMessage(workflowName, cause);
+                    setRunningState(false, workflowName + " stopped — see message.");
+                    appendActivity("Stopped: " + friendlyMessage.replace('\n', ' '));
+                    JOptionPane.showMessageDialog(
+                            TCHLauncher.this,
+                            friendlyMessage,
+                            workflowName + " Needs Attention",
+                            JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void setRunningState(boolean running, String statusText) {
+        taskRunning = running;
+        statusLabel.setText(statusText);
+        progressBar.setVisible(running);
+        progressBar.setIndeterminate(running);
+        for (JButton button : actionButtons) {
+            button.setEnabled(!running);
+        }
+    }
+
+    private void appendActivity(String message) {
+        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("h:mm:ss a"));
+        activityArea.append("[" + time + "] " + message + "\n");
+        activityArea.setCaretPosition(activityArea.getDocument().getLength());
+    }
+
+    private void openWorkbooksFolder() {
+        try {
+            if (workbooksFolder == null) {
+                workbooksFolder = DesktopWorkspace.ensureWorkbooksInitialized();
+            }
+            if (Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().open(workbooksFolder.toFile());
+            }
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Could not open the workbooks folder:\n" + ex.getMessage(),
+                    "Could Not Open Folder",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void promptResetWorkbook() {
+        String[] options = {
+                "DC Workbook (DCWorkbook.xlsx)",
+                "TNR Workbook (TNRWorkbook.xlsx)",
+                "Weigh Day Workbooks (Blue & Purple)"
+        };
+        Object selected = JOptionPane.showInputDialog(
+                this,
+                "Which workbook would you like a fresh blank copy of?\n"
+                        + "(Your current file will be safely moved to the Archive folder first.)",
+                "Get Fresh Blank Workbook",
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                options,
+                options[0]);
+        if (selected == null) {
+            return;
+        }
+
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Please make sure the workbook is closed in Excel.\n\n"
+                        + "Your current copy will be moved to 'TCH Workbooks\\Archive' and replaced with a fresh blank copy.\n"
+                        + "Continue?",
+                "Confirm Fresh Workbook",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        try {
+            String choice = selected.toString();
+            if (choice.startsWith("DC Workbook")) {
+                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.DC_WORKBOOK);
+            } else if (choice.startsWith("TNR Workbook")) {
+                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.TNR_WORKBOOK);
+            } else {
+                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.WEIGH_BLUE_WORKBOOK);
+                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.WEIGH_PURPLE_WORKBOOK);
+            }
+            appendActivity("Created fresh blank copy for: " + choice + " (previous file moved to Archive).");
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Done! A fresh blank workbook is ready in your 'TCH Workbooks' folder.\n"
+                            + "Your previous copy was saved in 'TCH Workbooks\\Archive'.",
+                    "Fresh Workbook Ready",
+                    JOptionPane.INFORMATION_MESSAGE);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Could not replace the workbook. Please make sure it is closed in Excel.\n\n"
+                            + "Details: " + ex.getMessage(),
+                    "Could Not Replace Workbook",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private static String toFriendlyErrorMessage(String workflowName, Throwable cause) {
+        String msg = cause.getMessage() == null ? "" : cause.getMessage();
+        String lower = msg.toLowerCase();
+
+        if (lower.contains("close") && lower.contains("workbook")
+                || lower.contains("being used by another process")
+                || lower.contains("~$")) {
+            return "It looks like your spreadsheet is still open in Excel.\n\n"
+                    + "Please save and close Excel completely, then click '" + workflowName + "' again.";
+        }
+        if (lower.contains("environment variable is not set")) {
+            return "The iShelters login credentials are not set up on this computer yet.\n\n"
+                    + "Please ask your TCH administrator to finish setting up USER_PROD and PASS_PROD.";
+        }
+        if (lower.contains("chrome") || lower.contains("webdriver") || lower.contains("session not created")) {
+            return "Could not open Google Chrome for iShelters.\n\n"
+                    + "Please make sure Google Chrome is installed and up to date, then try again.";
+        }
+        return "Something unexpected happened while running " + workflowName + ".\n\n"
+                + "Don't worry—any rows that already finished were saved.\n"
+                + "Details: " + (msg.isBlank() ? cause.getClass().getSimpleName() : msg) + "\n\n"
+                + "A detailed log was saved in:\n" + DesktopWorkspace.getLogDirectory();
+    }
+
+    private static Image loadCatIcon() {
+        try (InputStream in = TCHLauncher.class.getResourceAsStream("/icons/cat-icon.png")) {
+            if (in != null) {
+                return ImageIO.read(in);
+            }
+        } catch (IOException ignored) {
+            // Ignore missing icon.
+        }
+        return null;
+    }
+
+    private static void redirectLogsToFile() {
+        try {
+            Path logDir = DesktopWorkspace.getLogDirectory();
+            Files.createDirectories(logDir);
+            Path logFile = logDir.resolve("tch-launcher.log");
+            OutputStream fileOut = Files.newOutputStream(
+                    logFile,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
+            PrintStream tee = new PrintStream(fileOut, true, StandardCharsets.UTF_8);
+            System.setOut(tee);
+            System.setErr(tee);
+        } catch (IOException ignored) {
+            // Keep default streams if log file cannot be opened.
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+}

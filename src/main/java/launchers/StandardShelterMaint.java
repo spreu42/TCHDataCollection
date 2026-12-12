@@ -40,9 +40,12 @@ import prod.VaccinationWorkflow;
 
 public class StandardShelterMaint {
     public static void main(String[] args) throws IOException {
+        run(new File("src/main/resources/DCWorkbook.xlsx"));
+    }
+
+    public static void run(File workbookFile) throws IOException {
         String username = WorkflowSupport.requireEnvironmentVariable("USER_PROD");
         String password = WorkflowSupport.requireEnvironmentVariable("PASS_PROD");
-        File workbookFile = new File("src/main/resources/DCWorkbook.xlsx");
         SpreadsheetRowHelper.ensureWorkbookClosed(workbookFile);
         Workbook loadedWorkbook;
         try (FileInputStream input = new FileInputStream(workbookFile)) {
