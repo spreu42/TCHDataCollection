@@ -96,6 +96,10 @@ public final class UpdatesWorkflow {
         }
 
         selectOptionalValue(driver, "b", getValue(updatesSheet, rowIndex, BREED_COLUMN));
+        setOptionalCheckbox(
+                driver, "rta", getValue(updatesSheet, rowIndex, READY_TO_ADOPT_COLUMN), sourceCell);
+        setOptionalCheckbox(
+                driver, "sw", getValue(updatesSheet, rowIndex, DISPLAY_ON_WEB_COLUMN), sourceCell);
 
         String status = getValue(updatesSheet, rowIndex, STATUS_COLUMN).trim();
         if (!status.isEmpty()) {
@@ -119,10 +123,6 @@ public final class UpdatesWorkflow {
 
         selectOptionalValue(driver, "g", getValue(updatesSheet, rowIndex, GENDER_COLUMN));
         selectOptionalValue(driver, "pc", getValue(updatesSheet, rowIndex, COLOR_COLUMN));
-        setOptionalCheckbox(
-                driver, "rta", getValue(updatesSheet, rowIndex, READY_TO_ADOPT_COLUMN), sourceCell);
-        setOptionalCheckbox(
-                driver, "sw", getValue(updatesSheet, rowIndex, DISPLAY_ON_WEB_COLUMN), sourceCell);
 
         WebElement profileForm = findProfileForm(nameField, sourceCell);
         WebElement submitButton = findProfileSubmitButton(profileForm, sourceCell);

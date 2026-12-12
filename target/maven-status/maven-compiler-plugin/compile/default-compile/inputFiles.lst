@@ -7,6 +7,8 @@ C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\demo\MedicalProcedureWorkfl
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\demo\NewAnimalWorkflowDM.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\demo\PrescriptionWorkflowDM.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\demo\VaccinationWorkflowDM.java
+C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\helpers\AddPersonSheetHelper.java
+C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\helpers\AddPersonWorkflow.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\helpers\AnimalNameHelper.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\helpers\AutocompleteHelper.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\helpers\CatIncrementer.java
@@ -30,3 +32,4 @@ C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\prod\MedicalProcedureWorkfl
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\prod\NewAnimalWorkflow.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\prod\PrescriptionWorkflow.java
 C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\prod\VaccinationWorkflow.java
+C:\Users\kitsn\JavaPractice\TCHproject\src\main\java\weighday\WeighDayWorkflow.java

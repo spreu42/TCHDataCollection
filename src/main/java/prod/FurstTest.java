@@ -1,6 +1,8 @@
 package prod;
 
 import helpers.WorkflowSupport;
+import helpers.AddPersonSheetHelper;
+import helpers.AddPersonWorkflow;
 import helpers.AnimalNameHelper;
 import helpers.DateHelper;
 import helpers.DiagnosticRuleHelper;
@@ -33,7 +35,7 @@ public class FurstTest {
     public static void main(String[] args) throws IOException {
         String username = WorkflowSupport.requireEnvironmentVariable("USER_PROD");
         String password = WorkflowSupport.requireEnvironmentVariable("PASS_PROD");
-        File workbookFile = new File("src/main/resources/DCWorkbook.xlsm");
+        File workbookFile = new File("src/main/resources/DCWorkbook.xlsx");
         SpreadsheetRowHelper.ensureWorkbookClosed(workbookFile);
         Workbook loadedWorkbook;
         try (FileInputStream input = new FileInputStream(workbookFile)) {
@@ -47,6 +49,7 @@ public class FurstTest {
             Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
             Sheet procedureSheet = workbook.getSheet("Medical Procedure");
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
+            Sheet addPersonSheet = AddPersonSheetHelper.requireSheet(workbook);
             Sheet updatesSheet = UpdatesSheetHelper.requireUpdatesSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
@@ -64,6 +67,16 @@ public class FurstTest {
                         By.cssSelector("a[href='/as/']"))).click();
                 Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
                         driver, "https://ishelter.ishelters.com/as/");
+
+                SpreadsheetRowHelper.processRows(
+                        addPersonSheet,
+                        workbook,
+                        workbookFile,
+                        rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
+                        rowIndex -> AddPersonWorkflow.addPerson(driver, addPersonSheet, rowIndex),
+                        () -> AddPersonWorkflow.recoverToPeoplePage(
+                                driver, "https://ishelter.ishelters.com"));
+                AddPersonWorkflow.returnToAnimalSection(driver);
 
                 List<String> addedAnimalNames = new ArrayList<>();
                 Map<String, LocalDate> addedAnimalBirthDates = new LinkedHashMap<>();
@@ -102,15 +115,6 @@ public class FurstTest {
                 if (AnimalNameHelper.replaceAnimalNameAssignments(workbook, requestedToAssignedNames)) {
                     SpreadsheetRowHelper.saveWorkbookNow(workbook, workbookFile);
                 }
-
-                SpreadsheetRowHelper.processRows(
-                        updatesSheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> UpdatesWorkflow.hasData(updatesSheet, rowIndex),
-                        rowIndex -> UpdatesWorkflow.updateExistingCat(
-                                driver, updatesSheet, rowIndex, workbook),
-                        rowFailureRecovery);
 
                 String newlyAddedAnimalName = addedAnimalNames.size() == 1
                         ? addedAnimalNames.get(0)
@@ -153,6 +157,14 @@ public class FurstTest {
                             directCheckInAnimalName[0] = null;
                             rowFailureRecovery.run();
                         });
+                SpreadsheetRowHelper.processRows(
+                        updatesSheet,
+                        workbook,
+                        workbookFile,
+                        rowIndex -> UpdatesWorkflow.hasData(updatesSheet, rowIndex),
+                        rowIndex -> UpdatesWorkflow.updateExistingCat(
+                                driver, updatesSheet, rowIndex, workbook),
+                        rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         procedureSheet,
                         workbook,

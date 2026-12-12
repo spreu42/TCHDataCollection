@@ -46,14 +46,14 @@ stops with an error if either variable is missing or blank.
 ### Run the demo program
 
 Run `demo.FurstTestDM.main` from an IDE, with the working directory set to the
-project root. The program reads `src/main/resources/DCWorkbookDM.xlsm` and signs
+project root. The program reads `src/main/resources/DCWorkbookDM.xlsx` and signs
 into the iShelters demo/test site at
 `https://ishelter.demoshelters.com/login.php`.
 
 ### Run the production program
 
 Run `prod.FurstTest.main` from an IDE, with the working directory set to the
-project root. It reads `src/main/resources/DCWorkbook.xlsm` and signs into
+project root. It reads `src/main/resources/DCWorkbook.xlsx` and signs into
 production at `https://ishelter.ishelters.com/`.
 The production New Animal workflow does not submit Species or Code because
 those fields are absent from its form; the spreadsheet columns remain in place
@@ -95,18 +95,46 @@ The Result dropdown depends on the selected Test; its supplied choices are
 captured as dependent lists in the Data Validation tab. Tests marked `NA` have
 no result choices. The demo version (`DiagnosticsWorkflowDM`) is untested.
 The `Updates` sheet applies nonblank fields to existing cats after New Animal
-entries are processed and before Check-In and medical-history rows. Its columns
+entries and Check-In are processed, and before medical-history rows. This lets
+returned cats be checked in before their profiles are updated. Its columns
 are Current Name, New Name, Primary Breed, Status, Gender, Primary Color,
 Status Change Date, Ready to be Adopted, and Display on the Web. Blank update
 cells leave profile values unchanged. A rename appends the previous name to
 Aliases using `; `, increments the requested name if Quick Search finds a
 collision, and replaces that cat's old name in remaining workflow assignments.
 Dropdowns and date validation are included in both workbook templates.
+The `Add New Person` sheet submits First Name, Middle Name, Last Name, Nickname,
+Additional Names, County, optional person types, Gender, Housing Status, Heard
+About Us From, contact and address details, Banned and Birthday dates, and
+General, Hidden, Housing, and Banned Comments. First Name and Last Name are
+required; the production sheet includes dropdown/date validation, while the
+demo sheet has the same columns without validations. The person workflow runs
+before New Animal and Check-In, so newly added people are available to those
+workflows. It proceeds through the existing-person prompt by clicking Continue,
+then waits for the final submission to complete before clearing the row.
 
 Demo workflows are under `src/main/java/demo/` and end in `DM`; production
 workflows with their original class names are under `src/main/java/prod/`.
 Both use the shared utilities under `src/main/java/helpers/`, including
 `WorkflowSupport`.
+
+The initial weigh-day workflow is under `src/main/java/weighday/` (Java package
+`weighday`). Set `USER_PROD` and `PASS_PROD`, then run
+`weighday.WeighDayWorkflow` with no arguments (or `--roster`) to refresh the
+existing `BlueQGreenWD.xlsx` and `PurpleWD.xlsx` workbooks in that folder. It
+reads the Active Animals By Location table and includes cats at
+`"O" Street Shelter`. Cats whose Sub-Location starts with `P` go to the Purple
+workbook; all other Sub-Locations go to BlueQGreenWD. The workflow preserves
+each workbook's existing layout, updates its row-1 cat count to match that
+workbook's roster, and fills Location, Cat Name, Code, Chip #, and Check-In.
+The Location column contains the Sub-Location value. Chip # is the final four
+Microchip digits, stored as text with a leading apostrophe. Check-In is the most
+recent date in that cat's Check-In History. From Medical History, it fills the
+weight columns for 9/26/26, 10/31/26, and 11/28/26; dates without a recorded
+weight are written as `NA`. The workflow completes Check-In and weight lookups
+for one cat before moving to the next. It does not create templates or populate
+treatment fields.
+
 Run `helpers.RulesHelper` from an IDE (or pass `--list`) to print the current
 processing-rule catalog. Rules marked as awaiting criteria are documented but
 do not calculate or apply a default yet.
@@ -164,8 +192,8 @@ autocomplete suggestions; rejected submissions include the exact alert text
 and save a screenshot for review.
 
 Each launcher writes to its own workbook: the demo program uses
-`src/main/resources/DCWorkbookDM.xlsm`, and production uses
-`src/main/resources/DCWorkbook.xlsm`. Neither reads or updates the Desktop
+`src/main/resources/DCWorkbookDM.xlsx`, and production uses
+`src/main/resources/DCWorkbook.xlsx`. Neither reads or updates the Desktop
 workbook. Close the selected workbook in Excel before running, because
 completed rows must be saved back to the file.
 

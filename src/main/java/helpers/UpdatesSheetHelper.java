@@ -73,8 +73,8 @@ public final class UpdatesSheetHelper {
             throw new IllegalArgumentException("Usage: helpers.UpdatesSheetHelper");
         }
 
-        File productionFile = new File("src/main/resources/DCWorkbook.xlsm");
-        File demoFile = new File("src/main/resources/DCWorkbookDM.xlsm");
+        File productionFile = new File("src/main/resources/DCWorkbook.xlsx");
+        File demoFile = new File("src/main/resources/DCWorkbookDM.xlsx");
         SpreadsheetRowHelper.ensureWorkbookClosed(productionFile);
         SpreadsheetRowHelper.ensureWorkbookClosed(demoFile);
 
