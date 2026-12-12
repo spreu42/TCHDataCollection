@@ -43,6 +43,7 @@ public class StandardShelterMaint {
         run(new File("src/main/resources/DCWorkbook.xlsx"));
     }
 
+    @SuppressWarnings("null")
     public static void run(File workbookFile) throws IOException {
         String username = WorkflowSupport.requireEnvironmentVariable("USER_PROD");
         String password = WorkflowSupport.requireEnvironmentVariable("PASS_PROD");

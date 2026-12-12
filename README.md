@@ -1,49 +1,54 @@
 # TCH Data Collection
 
-This tool transfers animal and medical information from the DCWorkbook
-spreadsheet to iShelters.
+This tool transfers animal, TNR, medical, and weigh-day information between Excel workbooks and iShelters.
 
-## User instructions
+## User instructions (Volunteer Desktop Setup)
 
-These are the steps the finished, everyday-use setup is intended to have:
+1. Open the **TCH Workbooks** folder on the Desktop (`DCWorkbook.xlsx`, `TNRWorkbook.xlsx`, `BlueQGreenWD.xlsx`, `PurpleWD.xlsx`).
+2. Fill in the information for the animal(s) in the matching workbook, check your entries, **save**, and **close Excel**.
+3. Double-click the **TCH Data Collection** icon on the Desktop.
+4. Click the matching button (**Run DC Workbook**, **Run TNR Workbook**, or **Run Weigh Day**) and confirm when prompted.
+5. Wait for the **"All Done!"** message before closing Chrome.
 
-1. Open the **DCWorkbook** spreadsheet on the Desktop.
-2. Fill in the information for the animal(s). Check your entries before running
-   the tool.
-3. Click the **TCH Data Collection** button on the Desktop to send the
-   information to iShelters.
-4. Wait for the process to finish before closing the browser.
-
-**Important:** The Desktop spreadsheet and run button are not connected to the
-program yet. The demo and production launchers read separate workbook copies
-from `src/main/resources` and must be started using the developer instructions
-below.
+If a workbook ever needs to be reset, click **Get Fresh Blank Workbook...** in the launcher—your current copy is safely moved to `TCH Workbooks\Archive` before a fresh blank template is placed in `TCH Workbooks`.
 
 ## Tech setup and current run instructions
 
 ### Requirements
 
-- Java
-- Maven
+- Java 25 (only needed for building/dev; bundled automatically in the Windows installer)
+- Maven (only needed for building/dev)
 - Google Chrome
 
 ### Set up credentials
 
-The program requires the iShelters username and password in local environment
-variables. It does not read credentials from the spreadsheet.
+The program reads the iShelters username and password from Windows environment variables and never stores them in spreadsheets or source files:
 
-In Command Prompt, set the variables in the same window that will run the
-program:
+- **Production & Desktop Launcher (`StandardShelterMaint`, `TNRMaint`, `WeighDayWorkflow`, `TCHLauncher`):**
+  - `USER_PROD`
+  - `PASS_PROD`
+- **Demo / Test Launchers (`StandardShelterMaintDM`, `TNRMaintDM`):**
+  - `TCH_USER`
+  - `TCH_PASSWORD`
 
-```cmd
-set TCH_USER=your-username
-set TCH_PASSWORD=your-password
-```
+Keep credentials private and do not commit them to the repository. The program stops with an error if a required variable is missing or blank.
 
-Keep credentials private and do not commit them to the repository. The program
-stops with an error if either variable is missing or blank.
+### Build & package the Shelter PC installer
 
-### Run the demo program
+1. Build the shaded launcher JAR (`target/tch-launcher.jar`):
+   ```cmd
+   mvn clean package
+   ```
+2. Build the standalone Windows app-image and installer zip (`target/dist/TCH-Data-Collection-Installer.zip`, which bundles Java 25 and requires no Java/Maven/VS Code on shelter PCs):
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-windows-package.ps1
+   ```
+3. On each shelter PC:
+   - Unzip `TCH-Data-Collection-Installer.zip` and double-click **`Install-TCH.bat`**.
+   - Set `USER_PROD` and `PASS_PROD` in Windows Environment Variables.
+   - Diagnostic logs are written to `%LOCALAPPDATA%\TCHDataCollection\logs\tch-launcher.log`.
+
+### Run the demo program (IDE / Dev)
 
 Run `launchers.StandardShelterMaintDM.main` from an IDE, with the working directory set to the
 project root. The program reads `src/main/resources/DCWorkbookDM.xlsx` and signs

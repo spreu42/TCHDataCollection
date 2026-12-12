@@ -57,8 +57,6 @@ public final class TCHLauncher extends JFrame {
 
     private static final Font TITLE_FONT = new Font("Segoe UI", Font.BOLD, 24);
     private static final Font SUBTITLE_FONT = new Font("Segoe UI", Font.PLAIN, 15);
-    private static final Font BUTTON_TITLE_FONT = new Font("Segoe UI", Font.BOLD, 18);
-    private static final Font BUTTON_DESC_FONT = new Font("Segoe UI", Font.PLAIN, 13);
     private static final Font STATUS_FONT = new Font("Segoe UI", Font.BOLD, 15);
     private static final Font LOG_FONT = new Font("Segoe UI", Font.PLAIN, 14);
 

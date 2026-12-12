@@ -10,7 +10,6 @@ import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.support.ui.ExpectedConditions;
-import org.openqa.selenium.support.ui.Select;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 import org.apache.poi.ss.usermodel.*;
@@ -29,6 +28,7 @@ public final class NewAnimalWorkflow {
         return addNewCat(driver, newCatSheet, rowIndex, isInitialAnimal, false);
     }
 
+    @SuppressWarnings("null")
     public static String addNewCat(
             WebDriver driver,
             Sheet newCatSheet,
