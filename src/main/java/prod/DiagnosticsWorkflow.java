@@ -22,8 +22,8 @@ import java.util.List;
 
 import static helpers.WorkflowSupport.*;
 
-final class DiagnosticsWorkflow {
-    static void addDiagnostics(WebDriver driver, Sheet diagSheet, int rowIndex) {
+public final class DiagnosticsWorkflow {
+    public static void addDiagnostics(WebDriver driver, Sheet diagSheet, int rowIndex) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(diagSheet, rowIndex, 0)).trim();
         String neededOrGiven = getCellValueAsString(getCell(diagSheet, rowIndex, 1)).trim();

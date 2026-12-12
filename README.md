@@ -45,16 +45,59 @@ stops with an error if either variable is missing or blank.
 
 ### Run the demo program
 
-Run `demo.FurstTestDM.main` from an IDE, with the working directory set to the
+Run `launchers.StandardShelterMaintDM.main` from an IDE, with the working directory set to the
 project root. The program reads `src/main/resources/DCWorkbookDM.xlsx` and signs
 into the iShelters demo/test site at
 `https://ishelter.demoshelters.com/login.php`.
 
 ### Run the production program
 
-Run `prod.FurstTest.main` from an IDE, with the working directory set to the
+Run `launchers.StandardShelterMaint.main` from an IDE, with the working directory set to the
 project root. It reads `src/main/resources/DCWorkbook.xlsx` and signs into
 production at `https://ishelter.ishelters.com/`.
+Run `launchers.TNRMaintDM.main` for the TNR demo workflow or
+`launchers.TNRMaint.main` for production. These launchers are both in the
+`launchers` package. Production TNR intake applies TNR-specific defaults and
+Check-In fields; the demo launcher continues to use the demo workbook schema.
+The TNR launchers use `src/main/resources/TNRWorkbookDM.xlsx` and
+`src/main/resources/TNRWorkbook.xlsx`, respectively. These were cloned from
+the standard DC workbooks and can be customized independently.
+In production TNR New Animal rows, blank Animal Type, Status, and Ear-tipped
+values default to `Feral`, `Released Feral`, and checked; explicit spreadsheet
+values override those defaults. Ear-tipped is immediately after Birthday, and
+the workflow resolves the fields after Birthday by their header names. On TNR
+Check-In, blank Type of Check-In and SAC Status default to `TNR` and
+`Stray/at large`. Fee, Colony Address, Colony City, Colony Region, and Colony
+Postal Code follow SAC Status and precede General Comments in both TNR
+workbooks. The Fee field accepts free text from the receipt, including an
+`Other` description and amount; the five fields are sent to their corresponding
+site fields. The obsolete column-26 data was removed from all four Check-In
+sheets.
+In the TNR workflow, a blank Colony caretaker checkbox on an Add New Person row
+defaults to checked; an explicit `No` remains unchecked. Both TNR launchers run
+these workflows in order: Add New Person, Add Colony, New Intake - Add,
+New Intake - Check-In, Release Info, Medical Procedure, Medical Check-Up,
+Vaccinations, and Prescriptions. They do not process Updates or Diagnostics rows.
+The TNR `Release Info` sheet supports multi-cat rows and defaults SAC Status to
+`Returned to field`. Date Released is set to one day after the matching Check-In
+date; if a matching Check-In row is present, an entered date must agree with
+that rule. Release rows run after Check-In so the animals have a Check-In record
+before their Release History is created. Production uses the supplied 620-option
+Release Area snapshot and four SAC outcomes.
+The TNR `Add Colony` sheet has `Release Area`, `Address, Business and/or
+Caretaker Name`, `Workflow Notes`, and `Verified New Colony` columns. In
+production, `Verified New Colony` has a Yes/No dropdown: `Yes` skips duplicate
+matching and proceeds directly to creation; blank or `No` compares the entered
+name and description against existing areas. Likely matches are reused and
+recorded in Workflow Notes, while ambiguous matches are retained for manual
+review. If iShelters presents a similar-name prompt during creation, the workflow
+continues through it. Newly added and reused area names are included in the
+hidden Release Validation list. The demo workbook has matching Add Colony and
+Release Info tabs but no data-validation rules; enter values directly, including
+Yes or No for Verified New Colony.
+The production TNR Medical Procedure sheet provides a Procedure Type dropdown,
+including `Spay - Pregnant` and `Neuter Cryptorchid`. The demo procedure workflow
+also supports these site options when entered manually.
 The production New Animal workflow does not submit Species or Code because
 those fields are absent from its form; the spreadsheet columns remain in place
 to keep the demo and production intake layouts aligned. The production
@@ -102,7 +145,8 @@ Status Change Date, Ready to be Adopted, and Display on the Web. Blank update
 cells leave profile values unchanged. A rename appends the previous name to
 Aliases using `; `, increments the requested name if Quick Search finds a
 collision, and replaces that cat's old name in remaining workflow assignments.
-Dropdowns and date validation are included in both workbook templates.
+Dropdowns and date validation are included in both standard workbook templates;
+the TNR demo workbook intentionally has no data-validation rules.
 The `Add New Person` sheet submits First Name, Middle Name, Last Name, Nickname,
 Additional Names, County, optional person types, Gender, Housing Status, Heard
 About Us From, contact and address details, Banned and Birthday dates, and

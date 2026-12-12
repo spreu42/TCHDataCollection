@@ -27,6 +27,24 @@ public final class SpreadsheetRowHelper {
             IntPredicate hasData,
             IntConsumer processRow,
             Runnable recoverAfterFailure) throws IOException {
+        processRows(
+                sheet,
+                workbook,
+                workbookFile,
+                hasData,
+                processRow,
+                recoverAfterFailure,
+                rowIndex -> false);
+    }
+
+    public static void processRows(
+            Sheet sheet,
+            Workbook workbook,
+            File workbookFile,
+            IntPredicate hasData,
+            IntConsumer processRow,
+            Runnable recoverAfterFailure,
+            IntPredicate retainRowAfterSuccess) throws IOException {
         if (compactRows(sheet)) {
             saveWorkbook(workbook, workbookFile.toPath());
         }
@@ -56,6 +74,12 @@ public final class SpreadsheetRowHelper {
                                     + (rowIndex + 1) + " failed.",
                             recoveryFailure);
                 }
+                rowIndex++;
+                continue;
+            }
+
+            if (retainRowAfterSuccess.test(rowIndex)) {
+                saveWorkbook(workbook, workbookFile.toPath());
                 rowIndex++;
                 continue;
             }

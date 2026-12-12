@@ -12,8 +12,8 @@ import java.time.LocalDate;
 
 import static helpers.WorkflowSupport.*;
 
-final class MedicalCheckUpWorkflow {
-    static void addMedCheck(WebDriver driver, Sheet medCheckSheet, int rowIndex) {
+public final class MedicalCheckUpWorkflow {
+    public static void addMedCheck(WebDriver driver, Sheet medCheckSheet, int rowIndex) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(medCheckSheet, rowIndex, 0)).trim();
         String neededOrGiven = getCellValueAsString(getCell(medCheckSheet, rowIndex, 1)).trim();

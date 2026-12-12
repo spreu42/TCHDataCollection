@@ -23,9 +23,18 @@ import java.time.LocalDate;
 
 import static helpers.WorkflowSupport.*;
 
-final class NewAnimalWorkflow {
-    static String addNewCat(
+public final class NewAnimalWorkflow {
+    public static String addNewCat(
             WebDriver driver, Sheet newCatSheet, int rowIndex, boolean isInitialAnimal) {
+        return addNewCat(driver, newCatSheet, rowIndex, isInitialAnimal, false);
+    }
+
+    public static String addNewCat(
+            WebDriver driver,
+            Sheet newCatSheet,
+            int rowIndex,
+            boolean isInitialAnimal,
+            boolean isTnrWorkflow) {
         // Implementation for adding a new cat based on the data in newCatSheet
         
         //Gather all filled fields for a new cat
@@ -33,9 +42,15 @@ final class NewAnimalWorkflow {
         String AliasofCat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(1) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(1)) : "";
         String breed = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(3) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(3)) : "";
         String catType = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(5) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(5)) : "";
+        if (isTnrWorkflow && catType.trim().isEmpty()) {
+            catType = "Feral";
+        }
         String readyToAdopt = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(6) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(6)) : "";
         String webDisplay = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(7) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(7)) : "";
         String catStatus = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(8) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(8)) : "";
+        if (isTnrWorkflow && catStatus.trim().isEmpty()) {
+            catStatus = "Released Feral";
+        }
         LocalDate statusChangeDate = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(9) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(9)) : null;
         String gender = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(10) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(10)) : "";
         String catColor = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(11) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(11)) : "";
@@ -44,25 +59,45 @@ final class NewAnimalWorkflow {
         String tagNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(14) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(14)) : "";
         String DOBest = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(15) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(15)) : "";
         LocalDate DOB = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(16) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(16)) :null;
-        LocalDate altered = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(17) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(17)) : null;
-        String genComments = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(18) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(18)) : "";
-        String hidCommments = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(19) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(19)) : "";
-        String distinctFeatures = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(20) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(20)) : "";
-        String shortBio = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(21) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(21)) : "";
-        String longBio = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(22) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(22)) : "";
-        String goodChildrenStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(23) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(23)) : "";
-        String goodDogStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(24) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(24)) : "";
-        String noYoungChildrenStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(25) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(25)) : "";
-        String noDogStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(26) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(26)) : "";
-        String shyStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(27) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(27)) : "";
-        String singletonStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(28) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(28)) : "";
-        String socialStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(29) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(29)) : "";
-        String unpredictableStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(30) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(30)) : "";
-        String declawed4PawStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(31) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(31)) : "";
-        String declawedFrontStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(32) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(32)) : "";
-        String earTippedStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(33) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(33)) : "";
-        String FaFFStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(34) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(34)) : "";
-        String specialNeedsStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(35) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(35)) : "";
+        LocalDate altered = DateHelper.getCellValueAsDate(getNewAnimalCell(
+                newCatSheet, rowIndex, 17, "Spayed/Neutered Date", isTnrWorkflow));
+        String genComments = getNewAnimalField(
+                newCatSheet, rowIndex, 18, "General Comments", isTnrWorkflow);
+        String hidCommments = getNewAnimalField(
+                newCatSheet, rowIndex, 19, "Hidden Comments", isTnrWorkflow);
+        String distinctFeatures = getNewAnimalField(
+                newCatSheet, rowIndex, 20, "Distinctive Features", isTnrWorkflow);
+        String shortBio = getNewAnimalField(
+                newCatSheet, rowIndex, 21, "Short Biography", isTnrWorkflow);
+        String longBio = getNewAnimalField(
+                newCatSheet, rowIndex, 22, "Long Biography", isTnrWorkflow);
+        String goodChildrenStat = getNewAnimalField(
+                newCatSheet, rowIndex, 23, "Good with children", isTnrWorkflow);
+        String goodDogStat = getNewAnimalField(
+                newCatSheet, rowIndex, 24, "Good with dogs", isTnrWorkflow);
+        String noYoungChildrenStat = getNewAnimalField(
+                newCatSheet, rowIndex, 25, "No Young Children", isTnrWorkflow);
+        String noDogStat = getNewAnimalField(
+                newCatSheet, rowIndex, 26, "Not good with dogs", isTnrWorkflow);
+        String shyStat = getNewAnimalField(newCatSheet, rowIndex, 27, "Shy", isTnrWorkflow);
+        String singletonStat = getNewAnimalField(
+                newCatSheet, rowIndex, 28, "Single Cat Family", isTnrWorkflow);
+        String socialStat = getNewAnimalField(newCatSheet, rowIndex, 29, "Social", isTnrWorkflow);
+        String unpredictableStat = getNewAnimalField(
+                newCatSheet, rowIndex, 30, "Unpredictable - See Other Notes In File", isTnrWorkflow);
+        String declawed4PawStat = getNewAnimalField(
+                newCatSheet, rowIndex, 31, "Declawed - 4-paw", isTnrWorkflow);
+        String declawedFrontStat = getNewAnimalField(
+                newCatSheet, rowIndex, 32, "Declawed - front", isTnrWorkflow);
+        String earTippedStat = getNewAnimalField(
+                newCatSheet, rowIndex, 33, "Ear-tipped", isTnrWorkflow);
+        if (isTnrWorkflow && earTippedStat.trim().isEmpty()) {
+            earTippedStat = "Yes";
+        }
+        String FaFFStat = getNewAnimalField(
+                newCatSheet, rowIndex, 34, "Foster a Feline Friend", isTnrWorkflow);
+        String specialNeedsStat = getNewAnimalField(
+                newCatSheet, rowIndex, 35, "Special Needs", isTnrWorkflow);
 
         String uniqueCatName = nameofCat;
         if (hasData(newCatSheet, rowIndex)) {
@@ -167,7 +202,7 @@ final class NewAnimalWorkflow {
             if ("Yes".equals(declawedFrontStat)) {
                 driver.findElement(By.name("aa23")).click();
             }
-            if ("Yes".equals(earTippedStat)) {
+            if ("Yes".equalsIgnoreCase(earTippedStat.trim())) {
                 driver.findElement(By.name("aa225")).click();
             }
             if ("Yes".equals(FaFFStat)) {
@@ -207,5 +242,19 @@ final class NewAnimalWorkflow {
             }
         }
         return uniqueCatName;
+    }
+
+    private static String getNewAnimalField(
+            Sheet sheet, int rowIndex, int defaultColumn, String header, boolean isTnrWorkflow) {
+        return getCellValueAsString(getNewAnimalCell(
+                sheet, rowIndex, defaultColumn, header, isTnrWorkflow));
+    }
+
+    private static Cell getNewAnimalCell(
+            Sheet sheet, int rowIndex, int defaultColumn, String header, boolean isTnrWorkflow) {
+        int columnIndex = isTnrWorkflow
+                ? getColumnIndexByHeader(sheet, header)
+                : defaultColumn;
+        return getCell(sheet, rowIndex, columnIndex);
     }
 }

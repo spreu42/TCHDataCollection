@@ -23,16 +23,16 @@ import java.util.stream.Collectors;
 
 import static helpers.WorkflowSupport.*;
 
-final class PrescriptionWorkflow {
-    static final class Context {
+public final class PrescriptionWorkflow {
+    public static final class Context {
         private String currentAnimalName;
         private final Map<String, String> animalProfileUrls = new HashMap<>();
 
-        void resetAfterFailure() {
+        public void resetAfterFailure() {
             currentAnimalName = null;
         }
 
-        void addPrescription(WebDriver driver, Sheet prescriptionSheet, int rowIndex) {
+        public void addPrescription(WebDriver driver, Sheet prescriptionSheet, int rowIndex) {
             String catName = getCellValueAsString(getCell(prescriptionSheet, rowIndex, 0)).trim();
             if (currentAnimalName == null || !currentAnimalName.equalsIgnoreCase(catName)) {
                 String animalKey = catName.toLowerCase(Locale.ROOT);

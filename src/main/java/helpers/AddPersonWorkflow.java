@@ -39,6 +39,11 @@ public final class AddPersonWorkflow {
     }
 
     public static void addPerson(WebDriver driver, Sheet sheet, int rowIndex) {
+        addPerson(driver, sheet, rowIndex, false);
+    }
+
+    public static void addPerson(
+            WebDriver driver, Sheet sheet, int rowIndex, boolean isTnrWorkflow) {
         String firstName = value(sheet, rowIndex, 0).trim();
         String lastName = value(sheet, rowIndex, 2).trim();
         if (firstName.isEmpty() || lastName.isEmpty()) {
@@ -46,6 +51,9 @@ public final class AddPersonWorkflow {
                     "Add New Person row " + (rowIndex + 1)
                             + " requires both First Name and Last Name.");
         }
+        int colonyCaretakerColumn = isTnrWorkflow
+                ? WorkflowSupport.getColumnIndexByHeader(sheet, "Colony caretaker")
+                : -1;
 
         WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(15));
         wait.until(ExpectedConditions.elementToBeClickable(By.cssSelector("a[href='/ps/']"))).click();
@@ -62,14 +70,18 @@ public final class AddPersonWorkflow {
         }
 
         for (int index = 0; index < PERSON_TYPE_COLUMNS.length; index++) {
-            String selected = value(sheet, rowIndex, PERSON_TYPE_COLUMNS[index]).trim();
+            int column = PERSON_TYPE_COLUMNS[index];
+            String selected = value(sheet, rowIndex, column).trim();
+            if (isTnrWorkflow && column == colonyCaretakerColumn && selected.isEmpty()) {
+                selected = "Yes";
+            }
             if ("Yes".equalsIgnoreCase(selected)) {
                 driver.findElement(By.cssSelector(
                         "input[name='pt[]'][value='" + PERSON_TYPE_VALUES[index] + "']")).click();
             } else if (!selected.isEmpty() && !"No".equalsIgnoreCase(selected)) {
                 throw new IllegalArgumentException(
                         "Add New Person row " + (rowIndex + 1) + ", column "
-                                + (PERSON_TYPE_COLUMNS[index] + 1)
+                                + (column + 1)
                                 + " must be Yes, No, or blank.");
             }
         }

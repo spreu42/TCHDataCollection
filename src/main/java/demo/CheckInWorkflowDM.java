@@ -30,9 +30,18 @@ import java.util.stream.Collectors;
 
 import static helpers.WorkflowSupport.*;
 
-final class CheckInWorkflowDM {
-    static void createCheckInRecord(
+public final class CheckInWorkflowDM {
+    public static void createCheckInRecord(
             WebDriver driver, Sheet checkinSheet, int rowIndex, String newlyAddedAnimalName) {
+        createCheckInRecord(driver, checkinSheet, rowIndex, newlyAddedAnimalName, false);
+    }
+
+    public static void createCheckInRecord(
+            WebDriver driver,
+            Sheet checkinSheet,
+            int rowIndex,
+            String newlyAddedAnimalName,
+            boolean isTnrWorkflow) {
         int spreadsheetRow = rowIndex + 1;
         String numberCats = getCellValueAsString(getCell(checkinSheet, rowIndex, 0));
         int numCats;
@@ -53,8 +62,16 @@ final class CheckInWorkflowDM {
                     "New Intake - Check-In row " + spreadsheetRow + " lists " + numCats
                             + " cats but contains " + catList.size() + " non-empty names.");
         }
-        String littermatesValue = getCellValueAsString(getCell(checkinSheet, rowIndex, 16)).trim();
-        String motherName = getCellValueAsString(getCell(checkinSheet, rowIndex, 17)).trim();
+        int littermatesColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Littermates?")
+                : 16;
+        int motherNameColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Mother's Name")
+                : 17;
+        String littermatesValue = getCellValueAsString(
+                getCell(checkinSheet, rowIndex, littermatesColumn)).trim();
+        String motherName = getCellValueAsString(
+                getCell(checkinSheet, rowIndex, motherNameColumn)).trim();
         boolean addLitter = LitterWorkflowDM.isRequested(littermatesValue, spreadsheetRow);
         if (addLitter) {
             LitterWorkflowDM.validateRequest(catList, motherName, spreadsheetRow);
@@ -64,18 +81,66 @@ final class CheckInWorkflowDM {
         String prevAgency = getCellValueAsString(getCell(checkinSheet, rowIndex, 4));
         String surrReason = getCellValueAsString(getCell(checkinSheet, rowIndex, 5));
         String checkinType = getCellValueAsString(getCell(checkinSheet, rowIndex, 6));
+        if (isTnrWorkflow && checkinType.trim().isEmpty()) {
+            checkinType = "TNR";
+        }
         Cell checkinDateCell = getCell(checkinSheet, rowIndex, 7);
         LocalDate checkinDate = checkinDateCell == null ? null : DateHelper.getCellValueAsDate(checkinDateCell);
         String checker = RulesHelper.checkedInBy(
                 getCellValueAsString(getCell(checkinSheet, rowIndex, 8)));
         String sheltAnCounts = getCellValueAsString(getCell(checkinSheet, rowIndex, 9));
+        if (isTnrWorkflow && sheltAnCounts.trim().isEmpty()) {
+            sheltAnCounts = "Stray/at large";
+        }
+        int generalCommentsColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "General Comments")
+                : 10;
+        int hiddenCommentsColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Hidden Comments")
+                : 11;
+        int moveColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Move")
+                : 12;
+        int currentlyWithColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Currently With")
+                : 13;
+        int locationColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Location")
+                : 14;
+        int subLocationColumn = isTnrWorkflow
+                ? getColumnIndexByHeader(checkinSheet, "Sub-Location")
+                : 15;
         String genComments = RulesHelper.checkInGeneralComments(
-                getCellValueAsString(getCell(checkinSheet, rowIndex, 10)), surrReason);
-        String hidComments = getCellValueAsString(getCell(checkinSheet, rowIndex, 11));
-        String move = getCellValueAsString(getCell(checkinSheet, rowIndex, 12));
-        String currentlyWith = getCellValueAsString(getCell(checkinSheet, rowIndex, 13));
-        String location = getCellValueAsString(getCell(checkinSheet, rowIndex, 14));
-        String subLocation = getCellValueAsString(getCell(checkinSheet, rowIndex, 15));
+                getCellValueAsString(getCell(checkinSheet, rowIndex, generalCommentsColumn)),
+                surrReason);
+        String hidComments = getCellValueAsString(
+                getCell(checkinSheet, rowIndex, hiddenCommentsColumn));
+        String move = getCellValueAsString(getCell(checkinSheet, rowIndex, moveColumn));
+        String currentlyWith = getCellValueAsString(
+                getCell(checkinSheet, rowIndex, currentlyWithColumn));
+        String location = getCellValueAsString(getCell(checkinSheet, rowIndex, locationColumn));
+        String subLocation = getCellValueAsString(
+                getCell(checkinSheet, rowIndex, subLocationColumn));
+        String fee = isTnrWorkflow
+                ? getCellValueAsString(getCell(
+                        checkinSheet, rowIndex, getColumnIndexByHeader(checkinSheet, "Fee")))
+                : "";
+        String colonyAddress = isTnrWorkflow
+                ? getCellValueAsString(getCell(
+                        checkinSheet, rowIndex, getColumnIndexByHeader(checkinSheet, "Colony Address")))
+                : "";
+        String colonyCity = isTnrWorkflow
+                ? getCellValueAsString(getCell(
+                        checkinSheet, rowIndex, getColumnIndexByHeader(checkinSheet, "Colony City")))
+                : "";
+        String colonyRegion = isTnrWorkflow
+                ? getCellValueAsString(getCell(
+                        checkinSheet, rowIndex, getColumnIndexByHeader(checkinSheet, "Colony Region")))
+                : "";
+        String colonyPostalCode = isTnrWorkflow
+                ? getCellValueAsString(getCell(
+                        checkinSheet, rowIndex, getColumnIndexByHeader(checkinSheet, "Colony Postal Code")))
+                : "";
         LocalDate today = LocalDate.now();
 
         if (hasCheckInCatNames(checkinSheet, rowIndex)) {
@@ -149,6 +214,13 @@ final class CheckInWorkflowDM {
             FormHelper.enterText(driver, "sacs", sheltAnCounts);
             FormHelper.enterText(driver, "gc", genComments);
             FormHelper.enterText(driver, "hc", hidComments);
+            if (isTnrWorkflow) {
+                FormHelper.enterText(driver, "f", fee);
+                FormHelper.enterText(driver, "ad", colonyAddress);
+                FormHelper.enterText(driver, "ci", colonyCity);
+                FormHelper.enterText(driver, "r", colonyRegion);
+                FormHelper.enterText(driver, "pc", colonyPostalCode);
+            }
             
             //Process a move
             if ("Yes".equalsIgnoreCase(move.trim()) || "Y".equalsIgnoreCase(move.trim())) {

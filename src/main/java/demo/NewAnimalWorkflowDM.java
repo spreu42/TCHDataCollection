@@ -24,8 +24,8 @@ import java.time.LocalDate;
 
 import static helpers.WorkflowSupport.*;
 
-final class NewAnimalWorkflowDM {
-    static String addNewCat(
+public final class NewAnimalWorkflowDM {
+    public static String addNewCat(
             WebDriver driver, Sheet newCatSheet, int rowIndex, boolean isInitialAnimal) {
         // Implementation for adding a new cat based on the data in newCatSheet
         

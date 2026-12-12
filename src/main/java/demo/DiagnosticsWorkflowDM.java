@@ -24,11 +24,11 @@ import java.util.List;
 import static helpers.WorkflowSupport.*;
 
 // UNTESTED: this demo workflow has not been run against the demo site; verify the selectors and flow first.
-final class DiagnosticsWorkflowDM {
+public final class DiagnosticsWorkflowDM {
     private static final String HISTORY_NAME = "Diagnostic Test History";
     private static final String ADD_RECORD_TITLE = "Add a Diagnostic Test Record";
 
-    static void addDiagnostics(WebDriver driver, Sheet diagSheet, int rowIndex) {
+    public static void addDiagnostics(WebDriver driver, Sheet diagSheet, int rowIndex) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(diagSheet, rowIndex, 0)).trim();
         String neededOrGiven = getCellValueAsString(getCell(diagSheet, rowIndex, 1)).trim();

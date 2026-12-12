@@ -57,6 +57,11 @@ public final class RulesHelper {
                     "Use the current date when a status is entered, except Awaiting Medical Clearance.",
                     "A date entered on New Intake - Add takes precedence.",
                     "Applied in demo and production; the UI excludes Awaiting Medical Clearance."),
+            new Rule(
+                    "TNR Release Date",
+                    "Date Released is one day after the matching Check-In date.",
+                    "A manually entered date is accepted only when it matches the rule.",
+                    "Applied to Release Info in the production TNR workflow."),
             // Carry the stated surrender/return reason into the check-in record when no separate
             // general comment is supplied, so the reason is not lost from the medical history.
             new Rule(

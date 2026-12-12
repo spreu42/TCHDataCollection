@@ -20,8 +20,8 @@ import java.util.List;
 
 import static helpers.WorkflowSupport.*;
 
-final class VaccinationWorkflowDM {
-    static void addVaccinations(WebDriver driver, Sheet vaccSheet, int rowIndex) {
+public final class VaccinationWorkflowDM {
+    public static void addVaccinations(WebDriver driver, Sheet vaccSheet, int rowIndex) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(vaccSheet, rowIndex, 0)).trim();
         String neededOrGiven = getCellValueAsString(getCell(vaccSheet, rowIndex, 1)).trim();

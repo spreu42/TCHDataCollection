@@ -19,8 +19,8 @@ import java.util.List;
 
 import static helpers.WorkflowSupport.*;
 
-final class MedicalProcedureWorkflowDM {
-    static void addProcedure(WebDriver driver, Sheet procedureSheet, int rowIndex) {
+public final class MedicalProcedureWorkflowDM {
+    public static void addProcedure(WebDriver driver, Sheet procedureSheet, int rowIndex) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(procedureSheet, rowIndex, 0)).trim();
         String neededOrPerformed = getCellValueAsString(getCell(procedureSheet, rowIndex, 1)).trim();

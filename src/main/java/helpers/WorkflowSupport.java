@@ -150,6 +150,19 @@ public final class WorkflowSupport {
         return row == null ? null : row.getCell(columnIndex);
     }
 
+    public static int getColumnIndexByHeader(Sheet sheet, String header) {
+        Row headerRow = sheet.getRow(0);
+        if (headerRow != null) {
+            for (Cell cell : headerRow) {
+                if (header.equalsIgnoreCase(getCellValueAsString(cell).trim())) {
+                    return cell.getColumnIndex();
+                }
+            }
+        }
+        throw new IllegalArgumentException(
+                "Sheet '" + sheet.getSheetName() + "' is missing the required column '" + header + "'.");
+    }
+
     public static boolean hasData(Sheet sheet, int rowIndex) {
         Cell firstCell = getCell(sheet, rowIndex, 0);
         return firstCell != null && !getCellValueAsString(firstCell).trim().isEmpty();

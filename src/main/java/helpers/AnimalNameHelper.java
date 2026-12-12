@@ -94,6 +94,12 @@ public final class AnimalNameHelper {
                 changed |= replaceNameCell(row.getCell(17), replacements);
             }
         }
+        Sheet releaseSheet = workbook.getSheet("Release Info");
+        if (releaseSheet != null) {
+            for (Row row : releaseSheet) {
+                changed |= replaceNameListCell(row.getCell(1), replacements);
+            }
+        }
         if (includeUpdatesSheet) {
             Sheet updatesSheet = workbook.getSheet("Updates");
             if (updatesSheet != null) {
