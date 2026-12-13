@@ -26,6 +26,9 @@ public final class UpdatesWorkflow {
     private static final int STATUS_DATE_COLUMN = 6;
     private static final int READY_TO_ADOPT_COLUMN = 7;
     private static final int DISPLAY_ON_WEB_COLUMN = 8;
+    private static final int CHANGE_PRESCRIPTION_COLUMN = 9;
+    private static final int END_PRESCRIPTION_COLUMN = 10;
+    private static final int PRESCRIPTION_CHANGE_DATE_COLUMN = 11;
     private static final String ALIAS_SEPARATOR = "; ";
 
     private UpdatesWorkflow() {
@@ -37,7 +40,7 @@ public final class UpdatesWorkflow {
             return false;
         }
         for (int columnIndex = CURRENT_NAME_COLUMN;
-                columnIndex <= DISPLAY_ON_WEB_COLUMN;
+                columnIndex <= PRESCRIPTION_CHANGE_DATE_COLUMN;
                 columnIndex++) {
             if (!WorkflowSupport.getCellValueAsString(
                     row.getCell(columnIndex)).trim().isEmpty()) {
@@ -71,77 +74,171 @@ public final class UpdatesWorkflow {
                             + "', but the opened profile contains the name '" + profileName + "'.");
         }
 
-        String requestedName = getValue(updatesSheet, rowIndex, NEW_NAME_COLUMN).trim();
         String assignedName = profileName;
-        if (!requestedName.isEmpty()) {
-            assignedName = requestedName.equalsIgnoreCase(profileName)
-                    ? requestedName
-                    : CatIncrementer.findAvailableName(driver, requestedName);
-            if (!assignedName.equals(profileName)) {
-                WebElement aliasesField = driver.findElement(By.name("as"));
-                if (!requestedName.equalsIgnoreCase(profileName)) {
-                    String existingAliases = valueOf(aliasesField);
-                    aliasesField.clear();
-                    aliasesField.sendKeys(appendAlias(
-                            existingAliases, profileName));
+        if (hasProfileUpdateValue(updatesSheet, rowIndex)) {
+            String requestedName = getValue(updatesSheet, rowIndex, NEW_NAME_COLUMN).trim();
+            if (!requestedName.isEmpty()) {
+                assignedName = requestedName.equalsIgnoreCase(profileName)
+                        ? requestedName
+                        : CatIncrementer.findAvailableName(driver, requestedName);
+                if (!assignedName.equals(profileName)) {
+                    WebElement aliasesField = driver.findElement(By.name("as"));
+                    if (!requestedName.equalsIgnoreCase(profileName)) {
+                        String existingAliases = valueOf(aliasesField);
+                        aliasesField.clear();
+                        aliasesField.sendKeys(appendAlias(
+                                existingAliases, profileName));
+                    }
+                    nameField.clear();
+                    nameField.sendKeys(assignedName);
+                    if (!assignedName.equals(valueOf(nameField))) {
+                        throw new IllegalStateException(
+                                "Could not enter the assigned name '" + assignedName
+                                        + "' on " + sourceCell + ".");
+                    }
                 }
-                nameField.clear();
-                nameField.sendKeys(assignedName);
-                if (!assignedName.equals(valueOf(nameField))) {
-                    throw new IllegalStateException(
-                            "Could not enter the assigned name '" + assignedName
-                                    + "' on " + sourceCell + ".");
-                }
+            }
+
+            selectOptionalValue(driver, "b", getValue(updatesSheet, rowIndex, BREED_COLUMN));
+            setOptionalCheckbox(
+                    driver, "rta", getValue(updatesSheet, rowIndex, READY_TO_ADOPT_COLUMN), sourceCell);
+            setOptionalCheckbox(
+                    driver, "sw", getValue(updatesSheet, rowIndex, DISPLAY_ON_WEB_COLUMN), sourceCell);
+
+            String status = getValue(updatesSheet, rowIndex, STATUS_COLUMN).trim();
+            if (!status.isEmpty()) {
+                FormHelper.selectOptionalDropdown(driver, "st", status);
+            }
+            LocalDate overrideDate = status.isEmpty()
+                    || RulesHelper.shouldEnterStatusChangeDate(status)
+                    ? getDateValue(updatesSheet, rowIndex, STATUS_DATE_COLUMN)
+                    : null;
+            String statusForDate = status.isEmpty()
+                    ? new Select(driver.findElement(By.name("st")))
+                            .getFirstSelectedOption().getText().trim()
+                    : status;
+            if (RulesHelper.shouldEnterStatusChangeDate(statusForDate)
+                    && (!status.isEmpty() || overrideDate != null)) {
+                LocalDate dateToEnter = status.isEmpty()
+                        ? overrideDate
+                        : RulesHelper.statusChangeDate(overrideDate, LocalDate.now());
+                DateHelper.enterDateText(driver, "std", dateToEnter, false);
+            }
+
+            selectOptionalValue(driver, "g", getValue(updatesSheet, rowIndex, GENDER_COLUMN));
+            selectOptionalValue(driver, "pc", getValue(updatesSheet, rowIndex, COLOR_COLUMN));
+
+            WebElement profileForm = findProfileForm(nameField, sourceCell);
+            WebElement submitButton = findProfileSubmitButton(profileForm, sourceCell);
+            String formUrl = driver.getCurrentUrl();
+            new WebDriverWait(driver, Duration.ofSeconds(10))
+                    .until(ExpectedConditions.elementToBeClickable(submitButton))
+                    .click();
+            WorkflowSupport.waitForFormSubmission(
+                    driver, submitButton, formUrl, "Updates", rowIndex + 1, "Submit");
+
+            if (!profileName.equals(assignedName)) {
+                AnimalNameHelper.replaceExistingAnimalNameAssignments(
+                        workbook, Collections.singletonMap(profileName, assignedName));
             }
         }
 
-        selectOptionalValue(driver, "b", getValue(updatesSheet, rowIndex, BREED_COLUMN));
-        setOptionalCheckbox(
-                driver, "rta", getValue(updatesSheet, rowIndex, READY_TO_ADOPT_COLUMN), sourceCell);
-        setOptionalCheckbox(
-                driver, "sw", getValue(updatesSheet, rowIndex, DISPLAY_ON_WEB_COLUMN), sourceCell);
-
-        String status = getValue(updatesSheet, rowIndex, STATUS_COLUMN).trim();
-        if (!status.isEmpty()) {
-            FormHelper.selectOptionalDropdown(driver, "st", status);
+        String changePrescription = getValue(updatesSheet, rowIndex, CHANGE_PRESCRIPTION_COLUMN).trim();
+        String endPrescription = getValue(updatesSheet, rowIndex, END_PRESCRIPTION_COLUMN).trim();
+        LocalDate prescriptionChangeDate = getDateValue(
+                updatesSheet, rowIndex, PRESCRIPTION_CHANGE_DATE_COLUMN);
+        LocalDate effectiveChangeDate = prescriptionChangeDate != null
+                ? prescriptionChangeDate
+                : LocalDate.now();
+        if (!changePrescription.isEmpty()) {
+            endActivePrescription(driver, assignedName, changePrescription,
+                    effectiveChangeDate, sourceCell);
         }
-        LocalDate overrideDate = status.isEmpty()
-                || RulesHelper.shouldEnterStatusChangeDate(status)
-                ? getDateValue(updatesSheet, rowIndex, STATUS_DATE_COLUMN)
-                : null;
-        String statusForDate = status.isEmpty()
-                ? new Select(driver.findElement(By.name("st")))
-                        .getFirstSelectedOption().getText().trim()
-                : status;
-        if (RulesHelper.shouldEnterStatusChangeDate(statusForDate)
-                && (!status.isEmpty() || overrideDate != null)) {
-            LocalDate dateToEnter = status.isEmpty()
-                    ? overrideDate
-                    : RulesHelper.statusChangeDate(overrideDate, LocalDate.now());
-            DateHelper.enterDateText(driver, "std", dateToEnter, false);
+        if (!endPrescription.isEmpty()) {
+            endActivePrescription(driver, assignedName, endPrescription,
+                    effectiveChangeDate, sourceCell);
         }
+    }
 
-        selectOptionalValue(driver, "g", getValue(updatesSheet, rowIndex, GENDER_COLUMN));
-        selectOptionalValue(driver, "pc", getValue(updatesSheet, rowIndex, COLOR_COLUMN));
+    private static void endActivePrescription(
+            WebDriver driver,
+            String catName,
+            String medicationName,
+            LocalDate endDate,
+            String sourceCell) {
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+        if (!driver.getCurrentUrl().contains("medication.php?id=")) {
+            Select history = new Select(wait.until(
+                    ExpectedConditions.elementToBeClickable(By.cssSelector("select.history"))));
+            history.selectByVisibleText("Medication Prescriptions");
+            wait.until(ExpectedConditions.urlContains("medication.php?id="));
+        }
+        wait.until(ExpectedConditions.presenceOfElementLocated(By.cssSelector("table.sortable")));
 
-        WebElement profileForm = findProfileForm(nameField, sourceCell);
-        WebElement submitButton = findProfileSubmitButton(profileForm, sourceCell);
+        WebElement targetLink = findPrescriptionUpdateLink(driver, medicationName);
+        if (targetLink == null) {
+            throw new IllegalStateException(
+                    sourceCell + ": could not find an active recurring prescription (with a Start Date and no End Date) for '"
+                            + medicationName + "' on '" + catName + "'.");
+        }
+        targetLink.click();
+        wait.until(ExpectedConditions.urlContains("/mep/update.php?id="));
+        wait.until(ExpectedConditions.visibilityOfElementLocated(By.name("tbed")));
+
+        // tbed does not use the standard date picker; enter mm/dd/yyyy text directly.
+        DateHelper.enterDateText(driver, "tbed", endDate, false, false);
+
+        WebElement submitButton = wait.until(ExpectedConditions.elementToBeClickable(
+                By.cssSelector("input#submit[type='submit'][name='submit'][value='Update']")));
         String formUrl = driver.getCurrentUrl();
-        new WebDriverWait(driver, Duration.ofSeconds(10))
-                .until(ExpectedConditions.elementToBeClickable(submitButton))
-                .click();
+        submitButton.click();
         WorkflowSupport.waitForFormSubmission(
-                driver, submitButton, formUrl, "Updates", rowIndex + 1, "Submit");
+                driver, submitButton, formUrl, "Updates", 0, "Update");
+    }
 
-        if (!profileName.equals(assignedName)) {
-            AnimalNameHelper.replaceExistingAnimalNameAssignments(
-                    workbook, Collections.singletonMap(profileName, assignedName));
+    private static WebElement findPrescriptionUpdateLink(WebDriver driver, String medicationName) {
+        String normalizedTarget = medicationName.trim().toLowerCase();
+        for (WebElement row : driver.findElements(By.cssSelector("table.sortable tbody tr"))) {
+            List<WebElement> medCells = row.findElements(By.cssSelector("td[data-label='Medication']"));
+            if (medCells.isEmpty()) {
+                continue;
+            }
+            String medText = medCells.get(0).getText().trim().toLowerCase();
+            if (!medText.equals(normalizedTarget) && !medText.contains(normalizedTarget)) {
+                continue;
+            }
+
+            List<WebElement> startCells = row.findElements(By.cssSelector("td[data-label='Start Date']"));
+            List<WebElement> endCells = row.findElements(By.cssSelector("td[data-label='End Date']"));
+            boolean hasStartDate = !startCells.isEmpty() && !startCells.get(0).getText().trim().isEmpty();
+            boolean hasEndDate = !endCells.isEmpty() && !endCells.get(0).getText().trim().isEmpty();
+            if (!hasStartDate || hasEndDate) {
+                continue;
+            }
+
+            List<WebElement> numberLinks = row.findElements(
+                    By.cssSelector("td[data-label='#'] a[href*='/mep/update.php?id=']"));
+            if (!numberLinks.isEmpty()) {
+                return numberLinks.get(0);
+            }
         }
+        return null;
+    }
+
+    private static boolean hasProfileUpdateValue(Sheet sheet, int rowIndex) {
+        for (int columnIndex = NEW_NAME_COLUMN;
+                columnIndex <= DISPLAY_ON_WEB_COLUMN;
+                columnIndex++) {
+            if (!getValue(sheet, rowIndex, columnIndex).trim().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasUpdateValue(Sheet sheet, int rowIndex) {
         for (int columnIndex = NEW_NAME_COLUMN;
-                columnIndex <= DISPLAY_ON_WEB_COLUMN;
+                columnIndex <= PRESCRIPTION_CHANGE_DATE_COLUMN;
                 columnIndex++) {
             if (!getValue(sheet, rowIndex, columnIndex).trim().isEmpty()) {
                 return true;

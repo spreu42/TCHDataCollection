@@ -1,7 +1,11 @@
 package weighday;
 
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellRangeAddressList;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.usermodel.XSSFRichTextString;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriver;
@@ -11,6 +15,7 @@ import org.openqa.selenium.support.ui.ExpectedConditions;
 import org.openqa.selenium.support.ui.Select;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
+import helpers.SpreadsheetRowHelper;
 import helpers.WorkflowSupport;
 
 import java.io.FileInputStream;
@@ -25,32 +30,36 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.time.Duration;
 
 public final class WeighDayWorkflow {
     public static final BigDecimal WEIGHT_LOSS_ALERT_PERCENT = new BigDecimal("0.05");
     public static final BigDecimal WEIGHT_GAIN_ALERT_OUNCES = new BigDecimal("7");
     public static final int MINIMUM_SHELTER_DAYS = 14;
-    public static final String ROSTER_SHEET = "Weigh Day";
+    public static final String BLUE_ROSTER_SHEET = "Blue-Green-Q";
+    public static final String PURPLE_ROSTER_SHEET = "Purple";
+    public static final String ROSTER_SHEET = BLUE_ROSTER_SHEET;
     public static final String REPORT_SHEET = "Problem Weights";
 
-    private static final String DEFAULT_BLUE_WORKBOOK =
-            "src/main/java/weighday/BlueQGreenWD.xlsx";
-    private static final String DEFAULT_PURPLE_WORKBOOK =
-            "src/main/java/weighday/PurpleWD.xlsx";
+    private static final String DEFAULT_WORKBOOK = "src/main/resources/Weigh-Day.xlsx";
     private static final String PRODUCTION_BASE_URL =
             "https://ishelter.ishelters.com";
     private static final int FIRST_DATA_ROW = 4;
-    private static final LocalDate[] WEIGHT_DATES = {
-            LocalDate.of(2026, 9, 26),
-            LocalDate.of(2026, 10, 31),
-            LocalDate.of(2026, 11, 28)
-    };
-    private static final DateTimeFormatter WEIGHT_HEADER_DATE_FORMAT =
+    private static final DateTimeFormatter HISTORY_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("M/d/uuuu");
+    private static final DateTimeFormatter HEADER_DATE_FORMAT =
             DateTimeFormatter.ofPattern("M/d/yy");
+    private static final DateTimeFormatter DISPLAY_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("M/d/yyyy");
+    private static final String OTHER_WEIGHT_HEADER = "Other last weight and date";
+    private static final String DOSAGE_GUIDE_TEXT =
+            "Advantage II: 0.23mL kitten <5 lb; 0.4 mL for 5-9 lb; 0.8 mL for 9lb+. "
+                    + "Frontline 0.25mL kittens and cats up to 5 pounds, 0.5mL for cats 5 lb+";
 
     private WeighDayWorkflow() {
     }
@@ -82,11 +91,305 @@ public final class WeighDayWorkflow {
         return changeFraction.compareTo(WEIGHT_LOSS_ALERT_PERCENT) >= 0;
     }
 
-    public static void syncShelterRoster(Path blueWorkbook, Path purpleWorkbook) throws IOException {
-        if (blueWorkbook == null || purpleWorkbook == null) {
-            throw new IllegalArgumentException("Both roster workbook paths are required.");
+    public static void syncShelterRoster(Path workbookPath) throws IOException {
+        syncShelterRoster(workbookPath, LocalDate.now());
+    }
+
+    public static boolean isAlreadyBuiltForDate(Path workbookPath, LocalDate weighDay)
+            throws IOException {
+        if (workbookPath == null) {
+            throw new IllegalArgumentException("A weigh-day workbook path is required.");
+        }
+        if (weighDay == null) {
+            throw new IllegalArgumentException("A weigh-day date is required.");
+        }
+        return inspectWorkbook(workbookPath, weighDay).isAlreadyBuilt();
+    }
+
+    public static MigrationResult exportResultsToDCWorkbook(
+            Path weighDayWorkbookPath,
+            Path dcWorkbookPath) throws IOException {
+        if (weighDayWorkbookPath == null || dcWorkbookPath == null) {
+            throw new IllegalArgumentException(
+                    "Both Weigh-Day and DCWorkbook paths are required.");
+        }
+        SpreadsheetRowHelper.ensureWorkbookClosed(weighDayWorkbookPath.toFile());
+        SpreadsheetRowHelper.ensureWorkbookClosed(dcWorkbookPath.toFile());
+
+        List<ExportedWeight> weightsToExport = new ArrayList<>();
+        List<ExportedPrescription> prescriptionsToExport = new ArrayList<>();
+        LocalDate weighDayDate;
+
+        try (FileInputStream wdIn = new FileInputStream(weighDayWorkbookPath.toFile());
+                Workbook wdWorkbook = new XSSFWorkbook(wdIn)) {
+            SheetPlan blue = inspectSheet(wdWorkbook, BLUE_ROSTER_SHEET, LocalDate.MAX);
+            SheetPlan purple = inspectSheet(wdWorkbook, PURPLE_ROSTER_SHEET, LocalDate.MAX);
+            if (blue.latestGroup == null || purple.latestGroup == null) {
+                throw new IllegalStateException(
+                        "Weigh-Day.xlsx does not have any weigh-day columns yet.");
+            }
+            if (!sameDate(blue.latestWeighDay, purple.latestWeighDay)) {
+                throw new IllegalStateException(
+                        "The Blue-Green-Q and Purple tabs do not have matching weigh-day dates.");
+            }
+            weighDayDate = blue.latestWeighDay;
+
+            collectExportRows(wdWorkbook.getSheet(BLUE_ROSTER_SHEET), blue.latestGroup,
+                    weightsToExport, prescriptionsToExport);
+            collectExportRows(wdWorkbook.getSheet(PURPLE_ROSTER_SHEET), purple.latestGroup,
+                    weightsToExport, prescriptionsToExport);
         }
 
+        if (weightsToExport.isEmpty() && prescriptionsToExport.isEmpty()) {
+            return new MigrationResult(0, 0, weighDayDate);
+        }
+
+        Workbook dcWorkbook;
+        try (FileInputStream dcIn = new FileInputStream(dcWorkbookPath.toFile())) {
+            dcWorkbook = new XSSFWorkbook(dcIn);
+        }
+        try (Workbook workbook = dcWorkbook) {
+            Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
+            if (medCheckSheet == null) {
+                throw new IllegalStateException(
+                        "DCWorkbook.xlsx is missing the 'Medical Check-Up' sheet.");
+            }
+            Sheet prescriptionsSheet = workbook.getSheet("Prescriptions");
+            if (prescriptionsSheet == null) {
+                throw new IllegalStateException(
+                        "DCWorkbook.xlsx is missing the 'Prescriptions' sheet.");
+            }
+
+            int medRowIdx = findFirstEmptyRowIndex(medCheckSheet);
+            for (ExportedWeight item : weightsToExport) {
+                Row row = medCheckSheet.getRow(medRowIdx);
+                if (row == null) {
+                    row = medCheckSheet.createRow(medRowIdx);
+                }
+                setText(row, 0, item.catName);
+                setText(row, 1, "Given");
+                setDate(row, 2, item.date, workbook);
+                setText(row, 8, item.weightWithUnits);
+                medRowIdx++;
+            }
+
+            int rxRowIdx = findFirstEmptyRowIndex(prescriptionsSheet);
+            for (ExportedPrescription item : prescriptionsToExport) {
+                Row row = prescriptionsSheet.getRow(rxRowIdx);
+                if (row == null) {
+                    row = prescriptionsSheet.createRow(rxRowIdx);
+                }
+                setText(row, 0, item.catName);
+                setText(row, 1, item.medication);
+                setText(row, 3, item.dose);
+                setText(row, 4, "One Time");
+                setDate(row, 6, item.dateGiven, workbook);
+                rxRowIdx++;
+            }
+
+            writeWorkbook(workbook, dcWorkbookPath);
+        }
+
+        return new MigrationResult(
+                weightsToExport.size(), prescriptionsToExport.size(), weighDayDate);
+    }
+
+    private static void collectExportRows(
+            Sheet sheet,
+            TreatmentGroup group,
+            List<ExportedWeight> weightsOut,
+            List<ExportedPrescription> prescriptionsOut) {
+        if (sheet == null || group == null) {
+            return;
+        }
+        Row header = sheet.getRow(FIRST_DATA_ROW - 1);
+        if (header == null) {
+            return;
+        }
+        int nameCol = findHeaderColumn(header, "Cat Name");
+        int doseCol = findHeaderColumn(header, "Recommended Dose");
+        int lastRow = sheet.getLastRowNum();
+
+        for (int rowIndex = FIRST_DATA_ROW; rowIndex <= lastRow; rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (row == null) {
+                continue;
+            }
+            String catName = readText(row.getCell(nameCol));
+            if (catName.isEmpty()) {
+                continue;
+            }
+
+            if (group.weightColumn >= 0) {
+                String rawWeight = readText(row.getCell(group.weightColumn));
+                if (!rawWeight.isEmpty()) {
+                    weightsOut.add(new ExportedWeight(
+                            catName, group.date, formatWeightWithUnits(rawWeight)));
+                }
+            }
+
+            if (group.treatmentColumn >= 0 && group.product != null) {
+                String marker = readText(row.getCell(group.treatmentColumn));
+                String lowerMarker = marker.toLowerCase();
+
+                boolean skipped = lowerMarker.startsWith("no") || lowerMarker.startsWith("skip");
+                boolean given = !skipped && !marker.isEmpty();
+                if (given) {
+                    String recommendedDose = readText(row.getCell(doseCol));
+                    String rawDose = isNumericText(marker) ? marker : recommendedDose;
+                    if (!rawDose.isEmpty()) {
+                        prescriptionsOut.add(new ExportedPrescription(
+                                catName,
+                                toDcMedicationName(group.product),
+                                formatDoseWithUnits(rawDose),
+                                group.date));
+                    }
+                }
+            }
+        }
+    }
+
+    private static int findFirstEmptyRowIndex(Sheet sheet) {
+        int lastNonBlank = 0;
+        int lastRow = sheet.getLastRowNum();
+        for (int r = 1; r <= lastRow; r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            for (Cell cell : row) {
+                if (!readText(cell).isEmpty()) {
+                    lastNonBlank = r;
+                    break;
+                }
+            }
+        }
+        return lastNonBlank + 1;
+    }
+
+    private static LocalDate readOptionalDateCell(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) {
+            return null;
+        }
+        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+            return cell.getLocalDateTimeCellValue().toLocalDate();
+        }
+        String text = readText(cell);
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text, HEADER_DATE_FORMAT);
+        } catch (DateTimeParseException ignored) {
+            try {
+                return LocalDate.parse(text, HISTORY_DATE_FORMAT);
+            } catch (DateTimeParseException ignored2) {
+                return null;
+            }
+        }
+    }
+
+    private static String formatWeightWithUnits(String rawWeight) {
+        String trimmed = rawWeight.trim();
+        String lower = trimmed.toLowerCase();
+        if (lower.contains("lb") || lower.contains("oz")) {
+            return trimmed;
+        }
+        return trimmed + " lb";
+    }
+
+    private static String formatDoseWithUnits(String rawDose) {
+        String trimmed = rawDose.trim();
+        if (trimmed.toLowerCase().contains("ml")) {
+            return trimmed;
+        }
+        return trimmed + " ml";
+    }
+
+    private static boolean isNumericText(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        return value.trim().matches("\\d+(\\.\\d+)?");
+    }
+
+    private static String toDcMedicationName(FleaProduct product) {
+        if (product == FleaProduct.ADVANTAGE) {
+            return "Advantage II";
+        }
+        if (product == FleaProduct.FRONTLINE) {
+            return "Frontline Plus";
+        }
+        throw new IllegalArgumentException("Unsupported flea product for DCWorkbook: " + product);
+    }
+
+    public static final class MigrationResult {
+        private final int medicalCheckUpCount;
+        private final int prescriptionCount;
+        private final LocalDate weighDayDate;
+
+        public MigrationResult(
+                int medicalCheckUpCount, int prescriptionCount, LocalDate weighDayDate) {
+            this.medicalCheckUpCount = medicalCheckUpCount;
+            this.prescriptionCount = prescriptionCount;
+            this.weighDayDate = weighDayDate;
+        }
+
+        public int getMedicalCheckUpCount() {
+            return medicalCheckUpCount;
+        }
+
+        public int getPrescriptionCount() {
+            return prescriptionCount;
+        }
+
+        public LocalDate getWeighDayDate() {
+            return weighDayDate;
+        }
+    }
+
+    private static final class ExportedWeight {
+        private final String catName;
+        private final LocalDate date;
+        private final String weightWithUnits;
+
+        private ExportedWeight(String catName, LocalDate date, String weightWithUnits) {
+            this.catName = catName;
+            this.date = date;
+            this.weightWithUnits = weightWithUnits;
+        }
+    }
+
+    private static final class ExportedPrescription {
+        private final String catName;
+        private final String medication;
+        private final String dose;
+        private final LocalDate dateGiven;
+
+        private ExportedPrescription(
+                String catName, String medication, String dose, LocalDate dateGiven) {
+            this.catName = catName;
+            this.medication = medication;
+            this.dose = dose;
+            this.dateGiven = dateGiven;
+        }
+    }
+
+    public static void syncShelterRoster(Path workbookPath, LocalDate weighDay) throws IOException {
+        if (workbookPath == null) {
+            throw new IllegalArgumentException("A weigh-day workbook path is required.");
+        }
+        if (weighDay == null) {
+            throw new IllegalArgumentException("A weigh-day date is required.");
+        }
+
+        RunPlan runPlan = inspectWorkbook(workbookPath, weighDay);
+        if (runPlan.isAlreadyBuilt()) {
+            System.out.println("Weigh-Day workbook " + workbookPath.toAbsolutePath()
+                    + " is already built for " + weighDay.format(DISPLAY_DATE_FORMAT)
+                    + "; skipping rebuild.");
+            return;
+        }
         String username = requireEnvironmentVariable("USER_PROD");
         String password = requireEnvironmentVariable("PASS_PROD");
         List<CatRecord> blueCats = new ArrayList<>();
@@ -130,9 +433,7 @@ public final class WeighDayWorkflow {
                 String code = readTableCell(row, "Code");
                 String chip = chipLastFour(readTableCell(row, "Microchip"));
 
-                CatRecord cat = new CatRecord(
-                        subLocation, name, code, chip, null,
-                        new ArrayList<>(), new ArrayList<>());
+                CatRecord cat = new CatRecord(subLocation, name, code, chip);
                 if (purple) {
                     purpleCats.add(cat);
                 } else {
@@ -140,29 +441,34 @@ public final class WeighDayWorkflow {
                 }
             }
 
-            populateCheckInDates(driver, blueCats, "BlueQGreenWD");
-            populateCheckInDates(driver, purpleCats, "PurpleWD");
+            populateCatHistory(driver, blueCats, "Blue-Green-Q", runPlan);
+            populateCatHistory(driver, purpleCats, "Purple", runPlan);
         } finally {
             driver.quit();
         }
 
-        updateRosterWorkbook(blueCats, blueWorkbook);
-        updateRosterWorkbook(purpleCats, purpleWorkbook);
-        System.out.println("Updated Blue/Q/Green roster: " + blueWorkbook.toAbsolutePath()
-                + " (" + blueCats.size() + " cats)");
-        System.out.println("Updated Purple roster: " + purpleWorkbook.toAbsolutePath()
-                + " (" + purpleCats.size() + " cats)");
+        updateRosterWorkbook(blueCats, purpleCats, workbookPath, runPlan);
+        System.out.println("Updated " + workbookPath.toAbsolutePath()
+                + ": " + BLUE_ROSTER_SHEET + " (" + blueCats.size() + " cats), "
+                + PURPLE_ROSTER_SHEET + " (" + purpleCats.size() + " cats); "
+                + runPlan.product.label + " treatment group for "
+                + weighDay.format(DISPLAY_DATE_FORMAT));
     }
 
-    private static void populateCheckInDates(
-            WebDriver driver, List<CatRecord> cats, String workbookName) {
+    private static void populateCatHistory(
+            WebDriver driver, List<CatRecord> cats, String workbookName, RunPlan runPlan) {
         for (int index = 0; index < cats.size(); index++) {
             CatRecord cat = cats.get(index);
             driver.get(PRODUCTION_BASE_URL + "/as/");
             String sourceCell = workbookName + " row " + (FIRST_DATA_ROW + index + 1);
             WorkflowSupport.openAnimalFromSearch(driver, cat.name, sourceCell);
+            cat.allergyBanner = readAllergyBanner(driver);
             cat.checkInDate = readLatestCheckInDate(driver, cat.name);
-            cat.weightsByDate.putAll(readMedicalHistoryWeights(driver, cat.name));
+            returnToAnimalProfile(driver);
+            readMedicalHistory(driver, cat);
+            SheetPlan sheetPlan = runPlan.sheetPlan(workbookName);
+            applyTreatmentPlan(cat, runPlan.previousWeightFor(cat.code),
+                    sheetPlan.latestWeighDay, runPlan.product, runPlan.weighDay);
         }
     }
 
@@ -175,7 +481,6 @@ public final class WeighDayWorkflow {
         wait.until(ExpectedConditions.presenceOfElementLocated(By.cssSelector("table.sortable")));
 
         LocalDate latestDate = null;
-        DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("M/d/uuuu");
         List<WebElement> dateCells = driver.findElements(
                 By.cssSelector("table.sortable tbody td[data-label='Check-In Date']"));
         for (WebElement dateCell : dateCells) {
@@ -183,81 +488,248 @@ public final class WeighDayWorkflow {
             if (dateText.isEmpty()) {
                 continue;
             }
-            LocalDate date;
-            try {
-                date = LocalDate.parse(dateText, dateFormat);
-            } catch (DateTimeParseException e) {
-                throw new IllegalStateException(
-                        "Could not parse Check-In Date '" + dateText + "' for cat '" + catName + "'.",
-                        e);
-            }
+            LocalDate date = parseHistoryDate(dateText, "Check-In Date for cat '" + catName + "'");
             if (latestDate == null || date.isAfter(latestDate)) {
                 latestDate = date;
             }
         }
-
-        wait.until(ExpectedConditions.elementToBeClickable(
-                By.cssSelector("a[href^='/ap/profile.php?id=']"))).click();
-        wait.until(ExpectedConditions.presenceOfElementLocated(By.cssSelector("select.history")));
-        wait.until(ExpectedConditions.elementToBeClickable(
-                By.cssSelector("a[href^='medHist.php?id=']"))).click();
-        wait.until(ExpectedConditions.urlContains("medHist.php?id="));
         return latestDate;
     }
 
-    private static Map<LocalDate, BigDecimal> readMedicalHistoryWeights(
-            WebDriver driver, String catName) {
-        By checkUpsTable = By.xpath(
-                "//h2[normalize-space()='Check-Ups']/following-sibling::table[1]");
+    private static String readAllergyBanner(WebDriver driver) {
+        List<WebElement> alerts = driver.findElements(By.cssSelector("#alert"));
+        for (WebElement alert : alerts) {
+            String text = alert.getText().trim();
+            String normalized = text.toLowerCase();
+            if (normalized.contains("frontline") || normalized.contains("advantage")) {
+                return text;
+            }
+        }
+        return "";
+    }
+
+    private static void returnToAnimalProfile(WebDriver driver) {
         WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(15));
-        wait.until(ExpectedConditions.presenceOfElementLocated(checkUpsTable));
+        wait.until(ExpectedConditions.elementToBeClickable(
+                By.cssSelector("a[href*='/ap/profile.php?id=']"))).click();
+        wait.until(ExpectedConditions.elementToBeClickable(
+                By.cssSelector("a[href^='medHist.php?id=']")));
+    }
 
-        Map<LocalDate, BigDecimal> weightsByDate = new LinkedHashMap<>();
-        for (LocalDate date : WEIGHT_DATES) {
-            weightsByDate.put(date, null);
+    private static void readMedicalHistory(WebDriver driver, CatRecord cat) {
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(15));
+        wait.until(ExpectedConditions.elementToBeClickable(
+                By.cssSelector("a[href^='medHist.php?id=']"))).click();
+        wait.until(ExpectedConditions.urlContains("medHist.php?id="));
+        wait.until(ExpectedConditions.presenceOfElementLocated(
+                By.cssSelector("body")));
+
+        WebElement checkUps = findHistoryTable(driver, "Check-Ups");
+        if (checkUps != null) {
+            for (WebElement row : checkUps.findElements(By.cssSelector("tbody tr"))) {
+                List<WebElement> cells = row.findElements(By.cssSelector("td"));
+                if (cells.size() < 4) {
+                    continue;
+                }
+                String dateText = cells.get(1).getText().trim();
+                String weightText = cells.get(3).getText().trim();
+                if (dateText.isEmpty() || weightText.isEmpty()) {
+                    continue;
+                }
+                LocalDate date = parseHistoryDate(dateText,
+                        "Medical Check-Up date for cat '" + cat.name + "'");
+                BigDecimal weight = parseWeight(weightText, cat.name);
+                if (weight != null && (cat.latestMedicalWeight == null
+                        || date.isAfter(cat.latestMedicalWeight.date))) {
+                    cat.latestMedicalWeight = new WeightRecord(weight, date);
+                }
+            }
         }
 
-        List<WebElement> rows = driver.findElements(By.xpath(
-                "//h2[normalize-space()='Check-Ups']/following-sibling::table[1]/tbody/tr"));
-        DateTimeFormatter historyDateFormat = DateTimeFormatter.ofPattern("M/d/uuuu");
-        for (WebElement row : rows) {
-            List<WebElement> cells = row.findElements(By.tagName("td"));
-            if (cells.size() < 4) {
-                continue;
-            }
-
-            String dateText = cells.get(1).getText().trim();
-            if (dateText.isEmpty()) {
-                continue;
-            }
-            LocalDate date;
-            try {
-                date = LocalDate.parse(dateText, historyDateFormat);
-            } catch (DateTimeParseException e) {
-                throw new IllegalStateException(
-                        "Could not parse Medical History date '" + dateText
-                                + "' for cat '" + catName + "'.",
-                        e);
-            }
-            if (!weightsByDate.containsKey(date) || weightsByDate.get(date) != null) {
-                continue;
-            }
-
-            String weightText = cells.get(3).getText().trim();
-            if (weightText.isEmpty() || "NA".equalsIgnoreCase(weightText)) {
-                continue;
-            }
-            String poundsText = weightText.replaceAll("(?i)\\s*lb\\.?\\s*$", "").trim();
-            try {
-                weightsByDate.put(date, new BigDecimal(poundsText));
-            } catch (NumberFormatException e) {
-                throw new IllegalStateException(
-                        "Could not parse weight '" + weightText + "' for cat '" + catName
-                                + "' on " + dateText + ".",
-                        e);
+        WebElement medications = findHistoryTable(driver, "Medications");
+        if (medications != null) {
+            for (WebElement row : medications.findElements(By.cssSelector("tbody tr"))) {
+                List<WebElement> cells = row.findElements(By.cssSelector("td"));
+                if (cells.size() < 3) {
+                    continue;
+                }
+                String givenDate = cells.get(1).getText().trim();
+                if (givenDate.isEmpty()) {
+                    continue;
+                }
+                FleaProduct product = parseFleaProduct(cells.get(2).getText());
+                if (product == null) {
+                    continue;
+                }
+                LocalDate date = parseHistoryDate(givenDate,
+                        "Medication Given date for cat '" + cat.name + "'");
+                if (cat.latestFleaTreatment == null
+                        || date.isAfter(cat.latestFleaTreatment.date)) {
+                    cat.latestFleaTreatment = new FleaTreatmentRecord(product, date);
+                }
             }
         }
-        return weightsByDate;
+    }
+
+    private static WebElement findHistoryTable(WebDriver driver, String heading) {
+        List<WebElement> tables = driver.findElements(By.xpath(
+                "//*[self::h1 or self::h2 or self::h3 or self::h4 or self::h5]"
+                        + "[normalize-space()='" + heading + "']/following::table[1]"));
+        if (tables.isEmpty()) {
+            return null;
+        }
+        List<WebElement> headings = tables.get(0).findElements(By.cssSelector("thead th"));
+        if (headings.isEmpty()) {
+            headings = tables.get(0).findElements(By.cssSelector("tr:first-child th, tr:first-child td"));
+        }
+        String headerText = headings.stream()
+                .map(WebElement::getText)
+                .reduce("", (left, right) -> left + " " + right)
+                .toLowerCase();
+        String expectedColumn = "Check-Ups".equals(heading) ? "weight" : "medication";
+        return headerText.contains("given") && headerText.contains(expectedColumn)
+                ? tables.get(0)
+                : null;
+    }
+
+    private static LocalDate parseHistoryDate(String value, String context) {
+        try {
+            return LocalDate.parse(value, HISTORY_DATE_FORMAT);
+        } catch (DateTimeParseException e) {
+            try {
+                return LocalDate.parse(value, HEADER_DATE_FORMAT);
+            } catch (DateTimeParseException secondError) {
+                secondError.addSuppressed(e);
+                throw new IllegalStateException(
+                        "Could not parse date '" + value + "' in " + context + ".", secondError);
+            }
+        }
+    }
+
+    private static BigDecimal parseWeight(String value, String catName) {
+        String normalized = value.trim().toLowerCase();
+        try {
+            int poundsIndex = normalized.indexOf("lb");
+            int ouncesIndex = normalized.indexOf("oz");
+            BigDecimal weight;
+            if (poundsIndex >= 0) {
+                weight = parseNumericPart(normalized.substring(0, poundsIndex));
+                if (weight == null) {
+                    return null;
+                }
+                if (ouncesIndex > poundsIndex) {
+                    BigDecimal ounces = parseNumericPart(
+                            normalized.substring(poundsIndex + 2, ouncesIndex));
+                    if (ounces != null) {
+                        weight = weight.add(ounces.divide(
+                                new BigDecimal("16"), 4, RoundingMode.HALF_UP));
+                    }
+                }
+            } else if (ouncesIndex >= 0) {
+                BigDecimal ounces = parseNumericPart(normalized.substring(0, ouncesIndex));
+                weight = ounces == null ? null
+                        : ounces.divide(new BigDecimal("16"), 4, RoundingMode.HALF_UP);
+            } else {
+                weight = parseNumericPart(normalized);
+            }
+            return weight != null && weight.signum() > 0 ? weight : null;
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                    "Could not parse medical weight '" + value + "' for cat '" + catName + "'.", e);
+        }
+    }
+
+    private static BigDecimal parseNumericPart(String value) {
+        String numeric = value.replaceAll("[^0-9.]", "");
+        return numeric.isEmpty() ? null : new BigDecimal(numeric);
+    }
+
+    private static FleaProduct parseFleaProduct(String value) {
+        String normalized = value == null ? "" : value.toLowerCase();
+        if (normalized.contains("bravecto")) {
+            return FleaProduct.BRAVECTO;
+        }
+        if (normalized.contains("frontline")) {
+            return FleaProduct.FRONTLINE;
+        }
+        if (normalized.contains("advantage") || normalized.contains("adv ii")) {
+            return FleaProduct.ADVANTAGE;
+        }
+        return null;
+    }
+
+    private static void applyTreatmentPlan(
+            CatRecord cat,
+            WeightRecord previousWeighDayWeight,
+            LocalDate previousWeighDay,
+            FleaProduct product,
+            LocalDate weighDay) {
+        if (!cat.allergyBanner.isEmpty()) {
+            cat.treatmentMarker = "No - Allergy to " + formatAllergyMedication(cat.allergyBanner);
+            return;
+        }
+
+        if (cat.latestFleaTreatment != null
+                && cat.latestFleaTreatment.product == FleaProduct.BRAVECTO
+                && cat.latestFleaTreatment.date.plusMonths(3).isAfter(weighDay)) {
+            cat.treatmentMarker = "Skip - " + cat.latestFleaTreatment.product.label
+                    + " given on " + cat.latestFleaTreatment.date.format(DISPLAY_DATE_FORMAT);
+            return;
+        }
+        if (cat.latestFleaTreatment != null
+                && cat.latestFleaTreatment.product != FleaProduct.BRAVECTO
+                && cat.latestFleaTreatment.date.plusMonths(1).isAfter(weighDay)) {
+            cat.treatmentMarker = "Skip - " + cat.latestFleaTreatment.product.label
+                    + " given on " + cat.latestFleaTreatment.date.format(DISPLAY_DATE_FORMAT);
+            return;
+        }
+
+        WeightRecord doseWeight = previousWeighDayWeight;
+        if (cat.latestMedicalWeight != null
+                && (previousWeighDay == null
+                        || cat.latestMedicalWeight.date.isAfter(previousWeighDay))) {
+            doseWeight = cat.latestMedicalWeight;
+        }
+        if (doseWeight == null) {
+            cat.doseUnavailable = true;
+            return;
+        }
+
+        cat.dose = doseFor(product, doseWeight.pounds);
+    }
+
+    private static String formatAllergyMedication(String allergyBanner) {
+        String lower = allergyBanner.toLowerCase();
+        boolean frontline = lower.contains("frontline");
+        boolean advantage = lower.contains("advantage");
+        if (frontline && advantage) {
+            return "Frontline, Advantage";
+        }
+        if (frontline) {
+            return "Frontline";
+        }
+        if (advantage) {
+            return "Advantage";
+        }
+        return allergyBanner.trim();
+    }
+
+    private static BigDecimal doseFor(FleaProduct product, BigDecimal pounds) {
+        if (product == FleaProduct.ADVANTAGE) {
+            if (pounds.compareTo(new BigDecimal("5")) < 0) {
+                return new BigDecimal("0.23");
+            }
+            if (pounds.compareTo(new BigDecimal("9")) < 0) {
+                return new BigDecimal("0.4");
+            }
+            return new BigDecimal("0.8");
+        }
+        if (product == FleaProduct.FRONTLINE) {
+            return pounds.compareTo(new BigDecimal("5")) <= 0
+                    ? new BigDecimal("0.25")
+                    : new BigDecimal("0.5");
+        }
+        throw new IllegalArgumentException("No dose schedule is defined for " + product + ".");
     }
 
     private static String requireEnvironmentVariable(String name) {
@@ -289,100 +761,668 @@ public final class WeighDayWorkflow {
         return "'" + lastFour;
     }
 
-    private static void updateRosterWorkbook(List<CatRecord> cats, Path workbookPath)
+    private static RunPlan inspectWorkbook(Path workbookPath, LocalDate weighDay)
+            throws IOException {
+        try (FileInputStream input = new FileInputStream(workbookPath.toFile());
+                Workbook workbook = new XSSFWorkbook(input)) {
+            SheetPlan blue = inspectSheet(workbook, BLUE_ROSTER_SHEET, weighDay);
+            SheetPlan purple = inspectSheet(workbook, PURPLE_ROSTER_SHEET, weighDay);
+            if (!sameDate(blue.latestWeighDay, purple.latestWeighDay)) {
+                throw new IllegalStateException(
+                        "The Blue-Green-Q and Purple tabs do not have matching weigh-day dates.");
+            }
+            if ((blue.latestGroup == null) != (purple.latestGroup == null)
+                    || (blue.latestGroup != null
+                            && blue.latestGroup.product != purple.latestGroup.product)) {
+                throw new IllegalStateException(
+                        "The most recent treatment products differ between roster tabs.");
+            }
+            if (blue.latestGroup != null && blue.latestGroup.product == null) {
+                throw new IllegalStateException(
+                        "Could not determine the most recent treatment product.");
+            }
+            if (blue.latestWeighDay != null && weighDay.isBefore(blue.latestWeighDay)) {
+                throw new IllegalStateException(
+                        "The weigh-day date cannot be earlier than the workbook's latest weigh day.");
+            }
+
+            boolean blueHasCurrentGroup = blue.runGroup != null;
+            boolean purpleHasCurrentGroup = purple.runGroup != null;
+            if (blueHasCurrentGroup != purpleHasCurrentGroup) {
+                throw new IllegalStateException(
+                        "Only one roster tab has a treatment group for " + weighDay + ".");
+            }
+
+            FleaProduct product;
+            if (blueHasCurrentGroup) {
+                if (blue.runGroup.product != purple.runGroup.product) {
+                    throw new IllegalStateException(
+                            "The current treatment products differ between roster tabs.");
+                }
+                product = blue.runGroup.product;
+                if (product == FleaProduct.BRAVECTO) {
+                    throw new IllegalStateException(
+                            "Bravecto does not have a configured weigh-day dose schedule.");
+                }
+                blue.runGroupAlreadyExisted = true;
+                purple.runGroupAlreadyExisted = true;
+            } else {
+                FleaProduct previousProduct = blue.latestGroup == null
+                        ? null
+                        : blue.latestGroup.product;
+                product = previousProduct == null
+                        ? FleaProduct.ADVANTAGE
+                        : previousProduct.alternating();
+            }
+            return new RunPlan(weighDay, product, blue, purple);
+        }
+    }
+
+    private static SheetPlan inspectSheet(
+            Workbook workbook, String sheetName, LocalDate weighDay) {
+        Sheet sheet = workbook.getSheet(sheetName);
+        if (sheet == null) {
+            throw new IllegalStateException("Workbook is missing the '" + sheetName + "' sheet.");
+        }
+        Row header = sheet.getRow(FIRST_DATA_ROW - 1);
+        if (header == null) {
+            throw new IllegalStateException(
+                    "Workbook is missing its roster header row on sheet '" + sheetName + "'.");
+        }
+
+        int codeColumn = findHeaderColumn(header, "Code");
+        int otherWeightColumn = findOptionalHeaderColumn(header, OTHER_WEIGHT_HEADER);
+        List<TreatmentGroup> groups = new ArrayList<>();
+        for (Cell cell : header) {
+            LocalDate date = parseWeightHeader(readText(cell));
+            if (date != null) {
+                groups.add(readTreatmentGroup(header, date, cell.getColumnIndex()));
+            }
+        }
+        for (TreatmentGroup group : groups) {
+            group.otherWeightColumn = otherWeightColumn;
+        }
+        groups.sort(Comparator.comparing(group -> group.date));
+        TreatmentGroup latestGroup = groups.isEmpty() ? null : groups.get(groups.size() - 1);
+        LocalDate latestWeighDay = latestGroup == null ? null : latestGroup.date;
+
+        TreatmentGroup runGroup = null;
+        for (TreatmentGroup group : groups) {
+            if (group.date.equals(weighDay)) {
+                if (!group.isComplete()) {
+                    throw new IllegalStateException(
+                            "The current weigh-day group on '" + sheetName
+                                    + "' is missing one or more treatment columns.");
+                }
+                runGroup = group;
+            }
+        }
+
+        Map<String, WeightRecord> previousWeights = new LinkedHashMap<>();
+        DataFormatter formatter = new DataFormatter();
+        for (int rowIndex = FIRST_DATA_ROW; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (row == null) {
+                continue;
+            }
+            String code = formatter.formatCellValue(row.getCell(codeColumn)).trim();
+            if (code.isEmpty()) {
+                continue;
+            }
+            WeightRecord latestWeight = null;
+            for (TreatmentGroup group : groups) {
+                if (group.date.isBefore(weighDay)) {
+                    BigDecimal pounds = readDecimal(row.getCell(group.weightColumn));
+                    if (pounds != null && (latestWeight == null
+                            || group.date.isAfter(latestWeight.date))) {
+                        latestWeight = new WeightRecord(pounds, group.date);
+                    }
+                }
+            }
+            if (latestWeight != null) {
+                previousWeights.put(code, latestWeight);
+            }
+        }
+
+        Set<LocalDate> weighDayDates = new HashSet<>();
+        for (TreatmentGroup group : groups) {
+            weighDayDates.add(group.date);
+        }
+        return new SheetPlan(sheetName, latestWeighDay, latestGroup, runGroup,
+                otherWeightColumn, previousWeights, groups, weighDayDates);
+    }
+
+    private static TreatmentGroup readTreatmentGroup(Row header, LocalDate date, int weightColumn) {
+        int treatmentColumn = -1;
+        FleaProduct product = null;
+        int scanEnd = Math.min(header.getLastCellNum(), weightColumn + 2);
+        for (int column = weightColumn + 1; column < scanEnd; column++) {
+            String value = readText(header.getCell(column));
+            FleaProduct candidate = parseFleaProduct(value);
+            if (candidate != null && treatmentColumn < 0) {
+                product = candidate;
+                treatmentColumn = column;
+            }
+        }
+        return new TreatmentGroup(date, weightColumn, -1, treatmentColumn, product);
+    }
+
+    private static LocalDate parseWeightHeader(String value) {
+        if (value == null || !value.endsWith(" Weight")) {
+            return null;
+        }
+        String dateText = value.substring(0, value.length() - " Weight".length()).trim();
+        try {
+            return LocalDate.parse(dateText, HEADER_DATE_FORMAT);
+        } catch (DateTimeParseException ignored) {
+            try {
+                return LocalDate.parse(dateText, HISTORY_DATE_FORMAT);
+            } catch (DateTimeParseException ignoredAgain) {
+                throw new IllegalStateException(
+                        "Could not parse weigh-day column header date: " + value);
+            }
+        }
+    }
+
+    private static boolean sameDate(LocalDate first, LocalDate second) {
+        return first == null ? second == null : first.equals(second);
+    }
+
+    private static void updateRosterWorkbook(
+            List<CatRecord> blueCats,
+            List<CatRecord> purpleCats,
+            Path workbookPath,
+            RunPlan runPlan)
             throws IOException {
         Workbook loadedWorkbook;
         try (FileInputStream input = new FileInputStream(workbookPath.toFile())) {
             loadedWorkbook = new XSSFWorkbook(input);
         }
         try (Workbook workbook = loadedWorkbook) {
-            Sheet roster = workbook.getSheet(ROSTER_SHEET);
-            if (roster == null) {
-                throw new IllegalStateException(
-                        "Workbook is missing the '" + ROSTER_SHEET + "' sheet: " + workbookPath);
-            }
+            Sheet blueSheet = workbook.getSheet(BLUE_ROSTER_SHEET);
+            Sheet purpleSheet = workbook.getSheet(PURPLE_ROSTER_SHEET);
+            Map<String, List<MovedCell>> movedFromBlue = extractMovedRows(
+                    blueSheet, purpleCats);
+            Map<String, List<MovedCell>> movedFromPurple = extractMovedRows(
+                    purpleSheet, blueCats);
 
-            Row header = roster.getRow(FIRST_DATA_ROW - 1);
-            if (header == null) {
-                throw new IllegalStateException(
-                        "Workbook is missing its roster header row: " + workbookPath);
-            }
-            int locationColumn = findHeaderColumn(header, "Location");
-            int nameColumn = findHeaderColumn(header, "Cat Name");
-            int codeColumn = findHeaderColumn(header, "Code");
-            int chipColumn = findHeaderColumn(header, "Chip #");
-            int checkInColumn = findHeaderColumn(header, "Check-In");
-            int[] weightColumns = new int[WEIGHT_DATES.length];
-            for (int index = 0; index < WEIGHT_DATES.length; index++) {
-                String dateHeader = WEIGHT_DATES[index]
-                        .format(WEIGHT_HEADER_DATE_FORMAT) + " Weight";
-                weightColumns[index] = findHeaderColumn(header, dateHeader);
-            }
-
-            for (int rowIndex = FIRST_DATA_ROW; rowIndex <= roster.getLastRowNum(); rowIndex++) {
-                Row existingRow = roster.getRow(rowIndex);
-                if (existingRow == null) {
-                    continue;
-                }
-                for (Cell cell : existingRow) {
-                    cell.setBlank();
-                }
-            }
-
-            int rowIndex = FIRST_DATA_ROW;
-            for (CatRecord cat : cats) {
-                Row row = roster.getRow(rowIndex);
-                if (row == null) {
-                    row = roster.createRow(rowIndex);
-                }
-                setText(row, locationColumn, cat.location);
-                setText(row, nameColumn, cat.name);
-                setText(row, codeColumn, cat.code);
-                setText(row, chipColumn, cat.chip);
-                setDate(row, checkInColumn, cat.checkInDate, workbook);
-                for (int index = 0; index < WEIGHT_DATES.length; index++) {
-                    BigDecimal weight = cat.weightsByDate.get(WEIGHT_DATES[index]);
-                    if (weight == null) {
-                        setText(row, weightColumns[index], "NA");
-                    } else {
-                        setDecimal(row, weightColumns[index], weight);
-                    }
-                }
-                rowIndex++;
-            }
-
-            updateSummaryCatCount(roster, cats.size());
-            roster.setAutoFilter(new CellRangeAddress(
-                    FIRST_DATA_ROW - 1,
-                    Math.max(FIRST_DATA_ROW - 1, rowIndex - 1),
-                    0,
-                    header.getLastCellNum() - 1));
+            SheetStats blueStats = updateRosterSheet(workbook, runPlan.sheetPlan(BLUE_ROSTER_SHEET),
+                    blueCats, runPlan, movedFromPurple);
+            SheetStats purpleStats = updateRosterSheet(workbook, runPlan.sheetPlan(PURPLE_ROSTER_SHEET),
+                    purpleCats, runPlan, movedFromBlue);
+            updateSummaries(workbook, blueSheet, purpleSheet,
+                    blueCats, purpleCats, blueStats, purpleStats, runPlan);
             writeWorkbook(workbook, workbookPath);
         }
     }
 
-    private static void updateSummaryCatCount(Sheet roster, int catCount) {
-        Row summaryRow = roster.getRow(0);
-        Cell summaryCell = summaryRow == null ? null : summaryRow.getCell(0);
-        if (summaryCell == null) {
-            throw new IllegalStateException("Workbook is missing the shelter-count summary in row 1.");
+    private static Map<String, List<MovedCell>> extractMovedRows(
+            Sheet sourceSheet,
+            List<CatRecord> targetSheetCats) {
+        Map<String, List<MovedCell>> moved = new LinkedHashMap<>();
+        if (sourceSheet == null || targetSheetCats.isEmpty()) {
+            return moved;
+        }
+        Row header = sourceSheet.getRow(FIRST_DATA_ROW - 1);
+        if (header == null) {
+            return moved;
+        }
+        int codeColumn = findHeaderColumn(header, "Code");
+        Set<String> targetCodes = new HashSet<>();
+        for (CatRecord cat : targetSheetCats) {
+            targetCodes.add(cat.code);
         }
 
-        String summary = readText(summaryCell);
-        String countPrefix = "There are ";
-        int countStart = summary.indexOf(countPrefix);
-        int countEnd = countStart < 0
-                ? -1
-                : summary.indexOf(" cats and", countStart + countPrefix.length());
-        if (countEnd < 0) {
+        DataFormatter formatter = new DataFormatter();
+        int lastRow = sourceSheet.getLastRowNum();
+        Map<String, Integer> headerOccurrences = new LinkedHashMap<>();
+        int headerColCount = header.getLastCellNum();
+        int[] occurrenceByCol = new int[Math.max(0, headerColCount)];
+        for (int col = 0; col < headerColCount; col++) {
+            String headerName = readText(header.getCell(col));
+            if (!headerName.isEmpty()) {
+                int occ = headerOccurrences.getOrDefault(headerName, 0);
+                occurrenceByCol[col] = occ;
+                headerOccurrences.put(headerName, occ + 1);
+            }
+        }
+        for (int rowIndex = FIRST_DATA_ROW; rowIndex <= lastRow; rowIndex++) {
+            Row row = sourceSheet.getRow(rowIndex);
+            if (row == null) {
+                continue;
+            }
+            String code = formatter.formatCellValue(row.getCell(codeColumn)).trim();
+            if (code.isEmpty() || !targetCodes.contains(code)) {
+                continue;
+            }
+            List<MovedCell> cells = new ArrayList<>();
+            for (int col = 0; col < headerColCount; col++) {
+                String headerName = readText(header.getCell(col));
+                Cell cell = row.getCell(col);
+                if (headerName.isEmpty() || cell == null || cell.getCellType() == CellType.BLANK) {
+                    continue;
+                }
+                cells.add(MovedCell.from(col, headerName, occurrenceByCol[col], cell));
+            }
+            moved.put(code, cells);
+        }
+        return moved;
+    }
+
+    private static SheetStats updateRosterSheet(
+            Workbook workbook,
+            SheetPlan sheetPlan,
+            List<CatRecord> cats,
+            RunPlan runPlan,
+            Map<String, List<MovedCell>> movedInRows) {
+        String sheetName = sheetPlan.sheetName;
+        Sheet roster = workbook.getSheet(sheetName);
+        if (roster == null) {
             throw new IllegalStateException(
-                    "Workbook row 1 does not contain the expected shelter-count sentence.");
+                    "Workbook is missing the '" + sheetName + "' sheet.");
         }
 
-        summaryCell.setCellValue(
-                summary.substring(0, countStart + countPrefix.length())
-                        + catCount
-                        + summary.substring(countEnd));
+        Row header = roster.getRow(FIRST_DATA_ROW - 1);
+        if (header == null) {
+            throw new IllegalStateException(
+                    "Workbook is missing its roster header row on sheet '" + sheetName + "'.");
+        }
+        int locationColumn = findHeaderColumn(header, "Location");
+        int nameColumn = findHeaderColumn(header, "Cat Name");
+        int codeColumn = findHeaderColumn(header, "Code");
+        int chipColumn = findHeaderColumn(header, "Chip #");
+        int checkInColumn = findHeaderColumn(header, "Check-In");
+        int recommendedDoseColumn = findHeaderColumn(header, "Recommended Dose");
+        int notesColumn = findOptionalHeaderColumn(header, "Notes");
+        if (notesColumn < 0 && cats.stream().anyMatch(cat -> !cat.allergyBanner.isEmpty())) {
+            throw new IllegalStateException(
+                    "Workbook sheet '" + sheetName + "' is missing the Notes column.");
+        }
+
+        Map<String, Integer> existingRows = new LinkedHashMap<>();
+        List<Integer> availableRows = new ArrayList<>();
+        Set<String> currentCodes = new HashSet<>();
+        for (CatRecord cat : cats) {
+            if (!currentCodes.add(cat.code)) {
+                throw new IllegalStateException(
+                        "The active-animal list contains duplicate cat code " + cat.code + ".");
+            }
+        }
+        DataFormatter formatter = new DataFormatter();
+        int previousLastRow = roster.getLastRowNum();
+        for (int rowIndex = FIRST_DATA_ROW; rowIndex <= previousLastRow; rowIndex++) {
+            Row existingRow = roster.getRow(rowIndex);
+            if (existingRow == null) {
+                availableRows.add(rowIndex);
+                continue;
+            }
+            String existingCode = formatter.formatCellValue(existingRow.getCell(codeColumn)).trim();
+            if (existingCode.isEmpty() || !currentCodes.contains(existingCode)) {
+                clearRowContents(existingRow);
+                availableRows.add(rowIndex);
+            } else if (existingRows.put(existingCode, rowIndex) != null) {
+                throw new IllegalStateException(
+                        "Workbook sheet '" + sheetName + "' contains duplicate cat code "
+                                + existingCode + ".");
+            }
+        }
+
+        if (sheetPlan.otherWeightColumn < 0) {
+            int insertAt = recommendedDoseColumn;
+            shiftColumnsRight(roster, insertAt, 1);
+            recommendedDoseColumn += 1;
+            if (notesColumn >= insertAt) {
+                notesColumn += 1;
+            }
+            sheetPlan.otherWeightColumn = insertOtherWeightColumn(header, insertAt);
+        }
+        TreatmentGroup group = sheetPlan.runGroup;
+        if (group == null) {
+            int insertAt = recommendedDoseColumn;
+            shiftColumnsRight(roster, insertAt, 2);
+            recommendedDoseColumn += 2;
+            if (notesColumn >= insertAt) {
+                notesColumn += 2;
+            }
+            if (sheetPlan.otherWeightColumn >= insertAt) {
+                sheetPlan.otherWeightColumn += 2;
+            }
+            group = insertTreatmentGroup(roster, header, insertAt, runPlan.weighDay, runPlan.product);
+            sheetPlan.runGroup = group;
+            sheetPlan.groups.add(group);
+            hideOlderWeighDayGroups(roster, sheetPlan.groups);
+        }
+        group.otherWeightColumn = sheetPlan.otherWeightColumn;
+        Map<Character, Font> locationFonts = createLocationFonts(workbook);
+        Map<String, CellStyle> locationStyles = new LinkedHashMap<>();
+        Map<String, Integer> doseCounts = new LinkedHashMap<>();
+        int doseUnavailableCount = 0;
+        int nextRowIndex = Math.max(FIRST_DATA_ROW, previousLastRow + 1);
+        int lastRosterRow = FIRST_DATA_ROW - 1;
+
+        for (CatRecord cat : cats) {
+            Integer existingRowIndex = existingRows.get(cat.code);
+            int rowIndex = existingRowIndex != null
+                    ? existingRowIndex
+                    : availableRows.isEmpty() ? nextRowIndex++ : availableRows.remove(0);
+            Row row = roster.getRow(rowIndex);
+            if (row == null) {
+                row = roster.createRow(rowIndex);
+                copyRowStyles(roster.getRow(FIRST_DATA_ROW), row, header.getLastCellNum());
+            }
+            List<MovedCell> movedCells = existingRowIndex == null ? movedInRows.get(cat.code) : null;
+            if (movedCells != null) {
+                applyMovedCells(workbook, header, row, movedCells);
+            }
+            clearCell(row, locationColumn);
+            clearCell(row, nameColumn);
+            clearCell(row, codeColumn);
+            clearCell(row, chipColumn);
+            clearCell(row, checkInColumn);
+            clearCell(row, recommendedDoseColumn);
+            setText(row, locationColumn, cat.location);
+            setLocationFont(workbook, row.getCell(locationColumn), cat.location,
+                    locationFonts, locationStyles);
+            setText(row, nameColumn, cat.name);
+            setText(row, codeColumn, cat.code);
+            setText(row, chipColumn, cat.chip);
+            setDate(row, checkInColumn, cat.checkInDate, workbook);
+
+            if (group.weightColumn >= 0 && !sheetPlan.runGroupAlreadyExisted) {
+                Cell currentWeight = row.getCell(group.weightColumn);
+                if (currentWeight == null) {
+                    row.createCell(group.weightColumn);
+                }
+            }
+            if (group.otherWeightColumn >= 0) {
+                if (cat.latestMedicalWeight != null
+                        && !sheetPlan.weighDayDates.contains(cat.latestMedicalWeight.date)
+                        && !cat.latestMedicalWeight.date.equals(runPlan.weighDay)) {
+                    setText(row, group.otherWeightColumn, formatWeightRecord(cat.latestMedicalWeight));
+                } else {
+                    clearCell(row, group.otherWeightColumn);
+                }
+            }
+            if (!sheetPlan.runGroupAlreadyExisted) {
+                setText(row, group.treatmentColumn, cat.treatmentMarker);
+                if (cat.dose != null) {
+                    setDecimal(workbook, row, recommendedDoseColumn, cat.dose);
+                    incrementDoseCount(doseCounts, cat.dose);
+                } else if (cat.doseUnavailable) {
+                    doseUnavailableCount++;
+                }
+            } else {
+                Cell marker = row.getCell(group.treatmentColumn);
+                String existingMarker = readText(marker);
+                String lowerMarker = existingMarker.toLowerCase();
+                boolean treatmentWasRecorded = !existingMarker.isEmpty()
+                        && !lowerMarker.startsWith("skip")
+                        && !lowerMarker.startsWith("no");
+                if (!treatmentWasRecorded) {
+                    setText(row, group.treatmentColumn, cat.treatmentMarker);
+                    if (cat.dose != null) {
+                        setDecimal(workbook, row, recommendedDoseColumn, cat.dose);
+                    } else if (cat.doseUnavailable) {
+                        doseUnavailableCount++;
+                    }
+                    if (cat.dose != null) {
+                        incrementDoseCount(doseCounts, cat.dose);
+                    }
+                }
+            }
+            if (notesColumn >= 0 && !cat.allergyBanner.isEmpty()) {
+                appendNote(row, notesColumn, cat.allergyBanner);
+            }
+            lastRosterRow = Math.max(lastRosterRow, rowIndex);
+        }
+
+        expandSummaryMerges(roster, header.getLastCellNum() - 1);
+        roster.setAutoFilter(new CellRangeAddress(
+                FIRST_DATA_ROW - 1,
+                Math.max(FIRST_DATA_ROW - 1, lastRosterRow),
+                0,
+                header.getLastCellNum() - 1));
+        return new SheetStats(doseCounts, doseUnavailableCount);
+    }
+
+    private static void clearRowContents(Row row) {
+        for (Cell cell : row) {
+            cell.setBlank();
+        }
+    }
+
+    private static void clearCell(Row row, int column) {
+        Cell cell = row.getCell(column);
+        if (cell != null) {
+            cell.setBlank();
+        }
+    }
+
+    private static void copyRowStyles(Row template, Row target, int cellCount) {
+        if (template == null) {
+            return;
+        }
+        for (int column = 0; column < cellCount; column++) {
+            Cell templateCell = template.getCell(column);
+            if (templateCell != null) {
+                Cell cell = target.createCell(column);
+                cell.setCellStyle(templateCell.getCellStyle());
+            }
+        }
+    }
+
+    private static void updateSummaries(
+            Workbook workbook,
+            Sheet blueSheet,
+            Sheet purpleSheet,
+            List<CatRecord> blueCats,
+            List<CatRecord> purpleCats,
+            SheetStats blueStats,
+            SheetStats purpleStats,
+            RunPlan runPlan) {
+        int totalCats = blueCats.size() + purpleCats.size();
+        int blueRoomCount = 0;
+        int greenRoomCount = 0;
+        int qRoomCount = 0;
+        for (CatRecord cat : blueCats) {
+            if (!cat.location.isEmpty()) {
+                char prefix = Character.toUpperCase(cat.location.charAt(0));
+                if (prefix == 'B') {
+                    blueRoomCount++;
+                } else if (prefix == 'G') {
+                    greenRoomCount++;
+                } else if (prefix == 'Q') {
+                    qRoomCount++;
+                }
+            }
+        }
+
+        Map<String, Integer> totalDoseCounts = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : blueStats.doseCounts.entrySet()) {
+            totalDoseCounts.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
+        for (Map.Entry<String, Integer> e : purpleStats.doseCounts.entrySet()) {
+            totalDoseCounts.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
+        int totalUnavailable = blueStats.doseUnavailableCount + purpleStats.doseUnavailableCount;
+
+        String doseSentence = buildDoseSummarySentence(
+                runPlan.product, totalDoseCounts, purpleStats.doseCounts, totalUnavailable);
+        String dateText = runPlan.weighDay.format(DISPLAY_DATE_FORMAT);
+
+        writeDosageGuideRow(blueSheet);
+        writeDosageGuideRow(purpleSheet);
+
+        writeBlueGreenSummaryRow(workbook, blueSheet, totalCats, dateText,
+                blueRoomCount, greenRoomCount, qRoomCount, doseSentence);
+        writePurpleSummaryRow(workbook, purpleSheet, totalCats, dateText,
+                purpleCats.size(), doseSentence);
+    }
+
+    private static void writeDosageGuideRow(Sheet sheet) {
+        Row row0 = sheet.getRow(0);
+        if (row0 == null) {
+            row0 = sheet.createRow(0);
+        }
+        Cell cell0 = row0.getCell(0);
+        if (cell0 == null) {
+            cell0 = row0.createCell(0);
+        }
+        cell0.setCellValue(DOSAGE_GUIDE_TEXT);
+    }
+
+    private static String buildDoseSummarySentence(
+            FleaProduct product,
+            Map<String, Integer> totalDoseCounts,
+            Map<String, Integer> purpleDoseCounts,
+            int totalUnavailable) {
+        StringBuilder sb = new StringBuilder();
+        if (product == FleaProduct.ADVANTAGE) {
+            int t023 = totalDoseCounts.getOrDefault("0.23", 0);
+            int t04 = totalDoseCounts.getOrDefault("0.4", 0);
+            int t08 = totalDoseCounts.getOrDefault("0.8", 0);
+            int p023 = purpleDoseCounts.getOrDefault("0.23", 0);
+            int p04 = purpleDoseCounts.getOrDefault("0.4", 0);
+            int p08 = purpleDoseCounts.getOrDefault("0.8", 0);
+            sb.append("Total Advantage II doses needed: ")
+                    .append(t023).append(" doses at 0.23mL, ")
+                    .append(t04).append(" doses at 0.4mL, and ")
+                    .append(t08).append(" doses at 0.8mL ")
+                    .append("(Purple team needs ")
+                    .append(p023).append(" of 0.23mL, ")
+                    .append(p04).append(" of 0.4mL, ")
+                    .append(p08).append(" of 0.8mL).");
+        } else {
+            int t025 = totalDoseCounts.getOrDefault("0.25", 0);
+            int t05 = totalDoseCounts.getOrDefault("0.5", 0);
+            int p025 = purpleDoseCounts.getOrDefault("0.25", 0);
+            int p05 = purpleDoseCounts.getOrDefault("0.5", 0);
+            sb.append("Total Frontline doses needed: ")
+                    .append(t025).append(" doses at 0.25mL and ")
+                    .append(t05).append(" doses at 0.5mL ")
+                    .append("(Purple team needs ")
+                    .append(p025).append(" of 0.25mL, ")
+                    .append(p05).append(" of 0.5mL).");
+        }
+        if (totalUnavailable > 0) {
+            sb.append(" Dose unavailable: ").append(totalUnavailable).append(".");
+        }
+        return sb.toString();
+    }
+
+    private static void writeBlueGreenSummaryRow(
+            Workbook workbook,
+            Sheet sheet,
+            int totalCats,
+            String dateText,
+            int blueCount,
+            int greenCount,
+            int qCount,
+            String doseSentence) {
+        Row row = sheet.getRow(1);
+        if (row == null) {
+            row = sheet.createRow(1);
+        }
+        Cell cell = row.getCell(0);
+        if (cell == null) {
+            cell = row.createCell(0);
+        }
+
+        String prefix = "There are " + totalCats + " cats and kittens in the shelter as of "
+                + dateText + ": ";
+        String bluePart = blueCount + " in blue";
+        String comma = ", ";
+        String greenPart = greenCount + " in green";
+        String andPart = " and ";
+        String qPart = qCount + " in quarantine";
+        String suffix = ". " + doseSentence;
+
+        XSSFRichTextString rich = new XSSFRichTextString(
+                prefix + bluePart + comma + greenPart + andPart + qPart + suffix);
+        Font baseFont = workbook.getFontAt(cell.getCellStyle().getFontIndex());
+        Font blueFont = createColoredSummaryFont(workbook, baseFont, IndexedColors.BLUE);
+        Font greenFont = createColoredSummaryFont(workbook, baseFont, IndexedColors.GREEN);
+        Font redFont = createColoredSummaryFont(workbook, baseFont, IndexedColors.RED);
+
+        int idx = prefix.length();
+        rich.applyFont(0, idx, baseFont);
+        rich.applyFont(idx, idx + bluePart.length(), blueFont);
+        idx += bluePart.length();
+        rich.applyFont(idx, idx + comma.length(), baseFont);
+        idx += comma.length();
+        rich.applyFont(idx, idx + greenPart.length(), greenFont);
+        idx += greenPart.length();
+        rich.applyFont(idx, idx + andPart.length(), baseFont);
+        idx += andPart.length();
+        rich.applyFont(idx, idx + qPart.length(), redFont);
+        idx += qPart.length();
+        rich.applyFont(idx, idx + suffix.length(), baseFont);
+
+        cell.setCellValue(rich);
+        applySummaryRowStyle(workbook, row, cell);
+    }
+
+    private static void writePurpleSummaryRow(
+            Workbook workbook,
+            Sheet sheet,
+            int totalCats,
+            String dateText,
+            int purpleCount,
+            String doseSentence) {
+        Row row = sheet.getRow(1);
+        if (row == null) {
+            row = sheet.createRow(1);
+        }
+        Cell cell = row.getCell(0);
+        if (cell == null) {
+            cell = row.createCell(0);
+        }
+
+        String prefix = "There are " + totalCats + " cats and kittens in the shelter as of "
+                + dateText + ": ";
+        String purplePart = purpleCount + " in purple";
+        String suffix = ". " + doseSentence;
+
+        XSSFRichTextString rich = new XSSFRichTextString(prefix + purplePart + suffix);
+        Font baseFont = workbook.getFontAt(cell.getCellStyle().getFontIndex());
+        Font purpleFont = createColoredSummaryFont(workbook, baseFont, IndexedColors.VIOLET);
+
+        int idx = prefix.length();
+        rich.applyFont(0, idx, baseFont);
+        rich.applyFont(idx, idx + purplePart.length(), purpleFont);
+        idx += purplePart.length();
+        rich.applyFont(idx, idx + suffix.length(), baseFont);
+
+        cell.setCellValue(rich);
+        applySummaryRowStyle(workbook, row, cell);
+    }
+
+    private static Font createColoredSummaryFont(
+            Workbook workbook, Font baseFont, IndexedColors color) {
+        Font font = workbook.createFont();
+        font.setFontName(baseFont.getFontName());
+        font.setFontHeightInPoints(baseFont.getFontHeightInPoints());
+        font.setBold(true);
+        font.setColor(color.getIndex());
+        return font;
+    }
+
+    private static void applySummaryRowStyle(Workbook workbook, Row row, Cell cell) {
+        CellStyle summaryStyle = workbook.createCellStyle();
+        summaryStyle.cloneStyleFrom(cell.getCellStyle());
+        summaryStyle.setWrapText(true);
+        cell.setCellStyle(summaryStyle);
+        row.setHeightInPoints(Math.max(row.getHeightInPoints(), 30f));
+    }
+
+    private static final class SheetStats {
+        private final Map<String, Integer> doseCounts;
+        private final int doseUnavailableCount;
+
+        private SheetStats(Map<String, Integer> doseCounts, int doseUnavailableCount) {
+            this.doseCounts = doseCounts;
+            this.doseUnavailableCount = doseUnavailableCount;
+        }
     }
 
     private static int findHeaderColumn(Row header, String expectedHeader) {
@@ -393,6 +1433,203 @@ public final class WeighDayWorkflow {
         }
         throw new IllegalStateException(
                 "Workbook roster is missing the '" + expectedHeader + "' column.");
+    }
+
+    private static int findOptionalHeaderColumn(Row header, String expectedHeader) {
+        for (Cell cell : header) {
+            if (expectedHeader.equalsIgnoreCase(readText(cell))) {
+                return cell.getColumnIndex();
+            }
+        }
+        return -1;
+    }
+
+    private static void appendNote(Row row, int column, String note) {
+        String existing = readText(row.getCell(column));
+        if (existing.contains(note)) {
+            return;
+        }
+        setText(row, column, existing.isEmpty() ? note : existing + " | " + note);
+    }
+
+    private static String formatWeightRecord(WeightRecord record) {
+        return record == null ? ""
+                : record.pounds.stripTrailingZeros().toPlainString() + " lb ("
+                        + record.date.format(DISPLAY_DATE_FORMAT) + ")";
+    }
+
+    private static void incrementDoseCount(Map<String, Integer> counts, BigDecimal dose) {
+        String key = dose.stripTrailingZeros().toPlainString();
+        counts.put(key, counts.getOrDefault(key, 0) + 1);
+    }
+
+    private static Map<Character, Font> createLocationFonts(Workbook workbook) {
+        Map<Character, Font> fonts = new LinkedHashMap<>();
+        addLocationFont(workbook, fonts, 'B', IndexedColors.BLUE);
+        addLocationFont(workbook, fonts, 'Q', IndexedColors.RED);
+        addLocationFont(workbook, fonts, 'G', IndexedColors.GREEN);
+        addLocationFont(workbook, fonts, 'P', IndexedColors.VIOLET);
+        return fonts;
+    }
+
+    private static void addLocationFont(
+            Workbook workbook, Map<Character, Font> fonts, char prefix, IndexedColors color) {
+        Font font = workbook.createFont();
+        font.setBold(true);
+        font.setColor(color.getIndex());
+        fonts.put(prefix, font);
+    }
+
+    private static void setLocationFont(
+            Workbook workbook,
+            Cell cell,
+            String location,
+            Map<Character, Font> fonts,
+            Map<String, CellStyle> styleCache) {
+        if (location == null || location.isEmpty()) {
+            return;
+        }
+        char prefix = Character.toUpperCase(location.charAt(0));
+        Font font = fonts.get(prefix);
+        if (font == null) {
+            return;
+        }
+        String cacheKey = prefix + ":" + cell.getCellStyle().getIndex();
+        CellStyle style = styleCache.get(cacheKey);
+        if (style == null) {
+            style = workbook.createCellStyle();
+            style.cloneStyleFrom(cell.getCellStyle());
+            style.setFont(font);
+            styleCache.put(cacheKey, style);
+        }
+        cell.setCellStyle(style);
+    }
+
+    private static void hideOlderWeighDayGroups(Sheet sheet, List<TreatmentGroup> groups) {
+        List<TreatmentGroup> sorted = new ArrayList<>(groups);
+        sorted.sort(Comparator.comparing(g -> g.date));
+        int visibleLimit = 4;
+        int hideBeforeIndex = Math.max(0, sorted.size() - visibleLimit);
+        for (int i = 0; i < sorted.size(); i++) {
+            TreatmentGroup g = sorted.get(i);
+            boolean hide = i < hideBeforeIndex;
+            if (g.weightColumn >= 0) {
+                sheet.setColumnHidden(g.weightColumn, hide);
+            }
+            if (g.treatmentColumn >= 0) {
+                sheet.setColumnHidden(g.treatmentColumn, hide);
+            }
+        }
+    }
+
+    private static void shiftColumnsRight(Sheet sheet, int startColumn, int shiftBy) {
+        if (shiftBy <= 0) {
+            return;
+        }
+        Row header = sheet.getRow(FIRST_DATA_ROW - 1);
+        int lastCol = header == null ? 0 : Math.max(0, header.getLastCellNum() - 1);
+        for (int r = FIRST_DATA_ROW - 1; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            int rowLast = Math.max(lastCol, row.getLastCellNum() - 1);
+            for (int c = rowLast; c >= startColumn; c--) {
+                Cell src = row.getCell(c);
+                Cell dest = row.getCell(c + shiftBy);
+                if (src == null) {
+                    if (dest != null) {
+                        row.removeCell(dest);
+                    }
+                } else {
+                    if (dest == null) {
+                        dest = row.createCell(c + shiftBy);
+                    }
+                    copyShiftedCell(src, dest);
+                }
+            }
+            for (int c = startColumn; c < startColumn + shiftBy; c++) {
+                Cell cleared = row.getCell(c);
+                if (cleared != null) {
+                    row.removeCell(cleared);
+                }
+            }
+        }
+        for (int c = lastCol; c >= startColumn; c--) {
+            sheet.setColumnWidth(c + shiftBy, sheet.getColumnWidth(c));
+        }
+    }
+
+    private static void copyShiftedCell(Cell src, Cell dest) {
+        dest.setCellStyle(src.getCellStyle());
+        switch (src.getCellType()) {
+            case STRING -> dest.setCellValue(src.getStringCellValue());
+            case NUMERIC -> dest.setCellValue(src.getNumericCellValue());
+            case BOOLEAN -> dest.setCellValue(src.getBooleanCellValue());
+            case FORMULA -> dest.setCellFormula(src.getCellFormula());
+            case ERROR -> dest.setCellErrorValue(src.getErrorCellValue());
+            default -> dest.setBlank();
+        }
+    }
+
+    private static TreatmentGroup insertTreatmentGroup(
+            Sheet sheet,
+            Row header,
+            int startColumn,
+            LocalDate weighDay,
+            FleaProduct product) {
+        CellStyle headerStyle = header.getCell(Math.max(0, startColumn - 1)).getCellStyle();
+        String datePrefix = weighDay.format(HEADER_DATE_FORMAT);
+        createHeaderCell(header, startColumn, datePrefix + " Weight", headerStyle);
+        createHeaderCell(header, startColumn + 1, datePrefix + " " + product.label, headerStyle);
+        addTreatmentGroupValidations(sheet, startColumn, startColumn + 1);
+        return new TreatmentGroup(weighDay, startColumn, -1, startColumn + 1, product);
+    }
+
+    private static void addTreatmentGroupValidations(Sheet sheet, int weightCol, int treatmentCol) {
+        DataValidationHelper helper = sheet.getDataValidationHelper();
+        DataValidationConstraint weightConstraint = helper.createDecimalConstraint(
+                DataValidationConstraint.OperatorType.GREATER_OR_EQUAL, "0", null);
+        DataValidation weightDv = helper.createValidation(
+                weightConstraint, new CellRangeAddressList(FIRST_DATA_ROW, 1000, weightCol, weightCol));
+        weightDv.setShowErrorBox(true);
+        sheet.addValidationData(weightDv);
+
+        String colLetter = CellReference.convertNumToColString(treatmentCol);
+        String formula = "=OR(ISNUMBER(" + colLetter + "5),"
+                + "LEFT(LOWER(" + colLetter + "5),4)=\"skip\","
+                + "LEFT(LOWER(" + colLetter + "5),2)=\"no\")";
+        DataValidationConstraint treatConstraint = helper.createCustomConstraint(formula);
+        DataValidation treatDv = helper.createValidation(
+                treatConstraint, new CellRangeAddressList(FIRST_DATA_ROW, 1000, treatmentCol, treatmentCol));
+        treatDv.setShowErrorBox(true);
+        treatDv.createErrorBox("Invalid Entry",
+                "Enter a dosage number (e.g., 0.4), or a Skip / No note.");
+        sheet.addValidationData(treatDv);
+    }
+
+    private static int insertOtherWeightColumn(Row header, int column) {
+        CellStyle style = header.getCell(Math.max(0, column - 1)).getCellStyle();
+        createHeaderCell(header, column, OTHER_WEIGHT_HEADER, style);
+        return column;
+    }
+
+    private static void createHeaderCell(Row header, int column, String value, CellStyle style) {
+        Cell cell = header.createCell(column);
+        cell.setCellValue(value);
+        cell.setCellStyle(style);
+    }
+
+    private static void expandSummaryMerges(Sheet sheet, int lastColumn) {
+        for (int index = sheet.getNumMergedRegions() - 1; index >= 0; index--) {
+            CellRangeAddress merged = sheet.getMergedRegion(index);
+            if (merged.getFirstRow() <= 2 && merged.getFirstRow() == merged.getLastRow()
+                    && merged.getFirstColumn() == 0 && merged.getLastColumn() < lastColumn) {
+                sheet.removeMergedRegion(index);
+                sheet.addMergedRegion(new CellRangeAddress(
+                        merged.getFirstRow(), merged.getLastRow(), 0, lastColumn));
+            }
+        }
     }
 
     public static void generateProblemWeightReport(Workbook workbook) {
@@ -459,9 +1696,7 @@ public final class WeighDayWorkflow {
         if (args.length != 0 && !(args.length == 1 && "--roster".equals(args[0]))) {
             throw usageError();
         }
-        syncShelterRoster(
-                Path.of(DEFAULT_BLUE_WORKBOOK),
-                Path.of(DEFAULT_PURPLE_WORKBOOK));
+        syncShelterRoster(Path.of(DEFAULT_WORKBOOK));
     }
 
     private static IllegalArgumentException usageError() {
@@ -496,15 +1731,16 @@ public final class WeighDayWorkflow {
         return style;
     }
 
-    private static void setDecimal(Row row, int column, BigDecimal value) {
+    private static void setDecimal(Workbook workbook, Row row, int column, BigDecimal value) {
         if (value != null) {
             Cell cell = row.getCell(column);
             if (cell == null) {
                 cell = row.createCell(column);
             }
             cell.setCellValue(value.doubleValue());
-            CellStyle style = row.getSheet().getWorkbook().createCellStyle();
-            style.setDataFormat(row.getSheet().getWorkbook().createDataFormat().getFormat("0.00"));
+            CellStyle style = workbook.createCellStyle();
+            style.cloneStyleFrom(cell.getCellStyle());
+            style.setDataFormat(workbook.createDataFormat().getFormat("0.##"));
             cell.setCellStyle(style);
         }
     }
@@ -586,17 +1822,116 @@ public final class WeighDayWorkflow {
     }
 
     public enum FleaProduct {
-        FRONTLINE("Frontline"),
-        ADVANTAGE("Adv II");
+        FRONTLINE("Frontline", "Frontline"),
+        ADVANTAGE("Adv II", "Advantage II"),
+        BRAVECTO("Bravecto", "Bravecto");
 
         private final String label;
+        private final String summaryLabel;
 
-        FleaProduct(String label) {
+        FleaProduct(String label, String summaryLabel) {
             this.label = label;
+            this.summaryLabel = summaryLabel;
         }
 
         public FleaProduct alternating() {
-            return this == FRONTLINE ? ADVANTAGE : FRONTLINE;
+            return this == ADVANTAGE ? FRONTLINE : ADVANTAGE;
+        }
+    }
+
+    private static final class RunPlan {
+        private final LocalDate weighDay;
+        private final FleaProduct product;
+        private final SheetPlan blue;
+        private final SheetPlan purple;
+
+        private RunPlan(
+                LocalDate weighDay,
+                FleaProduct product,
+                SheetPlan blue,
+                SheetPlan purple) {
+            this.weighDay = weighDay;
+            this.product = product;
+            this.blue = blue;
+            this.purple = purple;
+        }
+
+        private WeightRecord previousWeightFor(String code) {
+            WeightRecord blueWeight = blue.previousWeights.get(code);
+            if (blueWeight != null) {
+                return blueWeight;
+            }
+            return purple.previousWeights.get(code);
+        }
+
+        private SheetPlan sheetPlan(String sheetName) {
+            if (BLUE_ROSTER_SHEET.equals(sheetName)) {
+                return blue;
+            }
+            if (PURPLE_ROSTER_SHEET.equals(sheetName)) {
+                return purple;
+            }
+            throw new IllegalArgumentException("Unknown roster sheet: " + sheetName);
+        }
+
+        private boolean isAlreadyBuilt() {
+            return blue.runGroupAlreadyExisted && purple.runGroupAlreadyExisted;
+        }
+    }
+
+    private static final class SheetPlan {
+        private final String sheetName;
+        private final LocalDate latestWeighDay;
+        private final TreatmentGroup latestGroup;
+        private TreatmentGroup runGroup;
+        private int otherWeightColumn;
+        private final Map<String, WeightRecord> previousWeights;
+        private final List<TreatmentGroup> groups;
+        private final Set<LocalDate> weighDayDates;
+        private boolean runGroupAlreadyExisted;
+
+        private SheetPlan(
+                String sheetName,
+                LocalDate latestWeighDay,
+                TreatmentGroup latestGroup,
+                TreatmentGroup runGroup,
+                int otherWeightColumn,
+                Map<String, WeightRecord> previousWeights,
+                List<TreatmentGroup> groups,
+                Set<LocalDate> weighDayDates) {
+            this.sheetName = sheetName;
+            this.latestWeighDay = latestWeighDay;
+            this.latestGroup = latestGroup;
+            this.runGroup = runGroup;
+            this.otherWeightColumn = otherWeightColumn;
+            this.previousWeights = previousWeights;
+            this.groups = groups;
+            this.weighDayDates = weighDayDates;
+        }
+    }
+
+    private static final class TreatmentGroup {
+        private final LocalDate date;
+        private final int weightColumn;
+        private int otherWeightColumn;
+        private final int treatmentColumn;
+        private final FleaProduct product;
+
+        private TreatmentGroup(
+                LocalDate date,
+                int weightColumn,
+                int otherWeightColumn,
+                int treatmentColumn,
+                FleaProduct product) {
+            this.date = date;
+            this.weightColumn = weightColumn;
+            this.otherWeightColumn = otherWeightColumn;
+            this.treatmentColumn = treatmentColumn;
+            this.product = product;
+        }
+
+        private boolean isComplete() {
+            return treatmentColumn >= 0 && product != null;
         }
     }
 
@@ -632,28 +1967,14 @@ public final class WeighDayWorkflow {
         private final String code;
         private final String chip;
         private LocalDate checkInDate;
-        private final Map<LocalDate, BigDecimal> weightsByDate = new LinkedHashMap<>();
-        private final List<WeightRecord> weights;
-        private final List<FleaTreatmentRecord> treatments;
+        private WeightRecord latestMedicalWeight;
+        private FleaTreatmentRecord latestFleaTreatment;
+        private String allergyBanner = "";
+        private String treatmentMarker = "";
+        private BigDecimal dose;
+        private boolean doseUnavailable;
 
-        public CatRecord(
-                String location,
-                String name,
-                String code,
-                LocalDate checkInDate,
-                List<WeightRecord> weights,
-                List<FleaTreatmentRecord> treatments) {
-            this(location, name, code, "", checkInDate, weights, treatments);
-        }
-
-        public CatRecord(
-                String location,
-                String name,
-                String code,
-                String chip,
-                LocalDate checkInDate,
-                List<WeightRecord> weights,
-                List<FleaTreatmentRecord> treatments) {
+        private CatRecord(String location, String name, String code, String chip) {
             if (name == null || name.trim().isEmpty() || code == null || code.trim().isEmpty()) {
                 throw new IllegalArgumentException("Each cat needs a name and a shelter code.");
             }
@@ -661,9 +1982,135 @@ public final class WeighDayWorkflow {
             this.name = name;
             this.code = code;
             this.chip = chip == null ? "" : chip;
-            this.checkInDate = checkInDate;
-            this.weights = weights == null ? new ArrayList<>() : new ArrayList<>(weights);
-            this.treatments = treatments == null ? new ArrayList<>() : new ArrayList<>(treatments);
+        }
+    }
+
+    private static void applyMovedCells(
+            Workbook workbook,
+            Row targetHeader,
+            Row targetRow,
+            List<MovedCell> movedCells) {
+        int headerCols = targetHeader.getLastCellNum();
+        Map<String, List<Integer>> columnsByHeader = new LinkedHashMap<>();
+        for (int col = 0; col < headerCols; col++) {
+            String headerName = readText(targetHeader.getCell(col));
+            if (!headerName.isEmpty()) {
+                columnsByHeader.computeIfAbsent(headerName, k -> new ArrayList<>()).add(col);
+            }
+        }
+
+        for (MovedCell moved : movedCells) {
+            int targetCol = -1;
+            if (moved.columnIndex >= 0 && moved.columnIndex < headerCols
+                    && moved.headerName.equals(readText(targetHeader.getCell(moved.columnIndex)))) {
+                targetCol = moved.columnIndex;
+            } else {
+                List<Integer> matches = columnsByHeader.get(moved.headerName);
+                if (matches != null && moved.occurrenceIndex < matches.size()) {
+                    targetCol = matches.get(moved.occurrenceIndex);
+                }
+            }
+            if (targetCol < 0) {
+                continue;
+            }
+            Cell target = targetRow.getCell(targetCol);
+            if (target == null) {
+                target = targetRow.createCell(targetCol);
+            }
+            moved.writeTo(workbook, target);
+        }
+    }
+
+    private static final class MovedCell {
+        private final int columnIndex;
+        private final String headerName;
+        private final int occurrenceIndex;
+        private final CellType cellType;
+        private final String stringValue;
+        private final double numericValue;
+        private final boolean booleanValue;
+        private final boolean isDate;
+        private final String dataFormat;
+
+        private MovedCell(
+                int columnIndex,
+                String headerName,
+                int occurrenceIndex,
+                CellType cellType,
+                String stringValue,
+                double numericValue,
+                boolean booleanValue,
+                boolean isDate,
+                String dataFormat) {
+            this.columnIndex = columnIndex;
+            this.headerName = headerName;
+            this.occurrenceIndex = occurrenceIndex;
+            this.cellType = cellType;
+            this.stringValue = stringValue;
+            this.numericValue = numericValue;
+            this.booleanValue = booleanValue;
+            this.isDate = isDate;
+            this.dataFormat = dataFormat;
+        }
+
+        private static MovedCell from(
+                int columnIndex, String headerName, int occurrenceIndex, Cell cell) {
+            CellType type = cell.getCellType() == CellType.FORMULA
+                    ? cell.getCachedFormulaResultType()
+                    : cell.getCellType();
+            String dataFormat = cell.getCellStyle() != null
+                    ? cell.getCellStyle().getDataFormatString()
+                    : null;
+            return switch (type) {
+                case NUMERIC -> new MovedCell(
+                        columnIndex,
+                        headerName,
+                        occurrenceIndex,
+                        CellType.NUMERIC,
+                        null,
+                        cell.getNumericCellValue(),
+                        false,
+                        DateUtil.isCellDateFormatted(cell),
+                        dataFormat);
+                case BOOLEAN -> new MovedCell(
+                        columnIndex,
+                        headerName,
+                        occurrenceIndex,
+                        CellType.BOOLEAN,
+                        null,
+                        0,
+                        cell.getBooleanCellValue(),
+                        false,
+                        dataFormat);
+                default -> new MovedCell(
+                        columnIndex,
+                        headerName,
+                        occurrenceIndex,
+                        CellType.STRING,
+                        cell.toString(),
+                        0,
+                        false,
+                        false,
+                        dataFormat);
+            };
+        }
+
+        private void writeTo(Workbook workbook, Cell target) {
+            switch (cellType) {
+                case NUMERIC -> {
+                    target.setCellValue(numericValue);
+                    if (isDate || (dataFormat != null && !dataFormat.isEmpty())) {
+                        CellStyle style = workbook.createCellStyle();
+                        style.cloneStyleFrom(target.getCellStyle());
+                        if (dataFormat != null && !dataFormat.isEmpty()) {
+                            style.setDataFormat(workbook.createDataFormat().getFormat(dataFormat));
+                        }
+                        target.setCellStyle(style);
+                    }
+                }
+                case BOOLEAN -> target.setCellValue(booleanValue);
+                default -> target.setCellValue(stringValue == null ? "" : stringValue);
+            }
         }
     }
 }

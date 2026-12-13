@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Resolves the shelter PC's Windows Desktop workbooks folder and manages
- * copying/archiving clean workbook templates.
+ * copying/archiving clean workbook templates from bundled resources.
  */
 public final class DesktopWorkspace {
     public static final String WORKBOOKS_FOLDER_NAME = "TCH Workbooks";
@@ -20,14 +20,12 @@ public final class DesktopWorkspace {
 
     public static final String DC_WORKBOOK = "DCWorkbook.xlsx";
     public static final String TNR_WORKBOOK = "TNRWorkbook.xlsx";
-    public static final String WEIGH_BLUE_WORKBOOK = "BlueQGreenWD.xlsx";
-    public static final String WEIGH_PURPLE_WORKBOOK = "PurpleWD.xlsx";
+    public static final String WEIGH_DAY_WORKBOOK = "Weigh-Day.xlsx";
 
     private static final List<String> ALL_WORKBOOKS = List.of(
             DC_WORKBOOK,
             TNR_WORKBOOK,
-            WEIGH_BLUE_WORKBOOK,
-            WEIGH_PURPLE_WORKBOOK
+            WEIGH_DAY_WORKBOOK
     );
 
     private static final DateTimeFormatter ARCHIVE_STAMP =
@@ -71,7 +69,7 @@ public final class DesktopWorkspace {
 
     /**
      * Ensures the Desktop workbooks folder exists and copies any missing
-     * workbook templates from the bundled {@code /templates/} resources.
+     * workbook templates from bundled resources.
      */
     public static Path ensureWorkbooksInitialized() throws IOException {
         Path folder = resolveWorkbooksFolder();
@@ -118,7 +116,9 @@ public final class DesktopWorkspace {
     }
 
     private static void copyTemplate(String fileName, Path target) throws IOException {
-        String resourcePath = "/templates/" + fileName;
+        String resourcePath = WEIGH_DAY_WORKBOOK.equals(fileName)
+                ? "/" + fileName
+                : "/templates/" + fileName;
         try (InputStream in = DesktopWorkspace.class.getResourceAsStream(resourcePath)) {
             if (in == null) {
                 throw new IOException("Bundled template not found: " + resourcePath);

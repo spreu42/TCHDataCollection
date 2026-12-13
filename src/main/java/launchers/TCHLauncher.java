@@ -14,7 +14,9 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JTextArea;
+import javax.swing.SpinnerDateModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.UIManager;
@@ -37,9 +39,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -117,8 +122,8 @@ public final class TCHLauncher extends JFrame {
         root.add(buildCenterPanel(), BorderLayout.CENTER);
         root.add(buildFooter(), BorderLayout.SOUTH);
 
-        setMinimumSize(new Dimension(640, 650));
-        setSize(680, 700);
+        setMinimumSize(new Dimension(640, 720));
+        setSize(680, 770);
         setLocationRelativeTo(null);
     }
 
@@ -184,13 +189,14 @@ public final class TCHLauncher extends JFrame {
 
         center.add(createWorkflowButton(
                 "Run Weigh Day",
-                "Updates BlueQGreenWD.xlsx and PurpleWD.xlsx from iShelters",
-                () -> startWorkflow(
-                        "Weigh Day",
-                        "This will update your Weigh Day workbooks from iShelters.",
-                        () -> WeighDayWorkflow.syncShelterRoster(
-                                workbooksFolder.resolve(DesktopWorkspace.WEIGH_BLUE_WORKBOOK),
-                                workbooksFolder.resolve(DesktopWorkspace.WEIGH_PURPLE_WORKBOOK)))));
+                "Updates the Blue-Green-Q and Purple tabs in Weigh-Day.xlsx from iShelters",
+                this::launchWeighDayWorkflow));
+        center.add(Box.createVerticalStrut(12));
+
+        center.add(createWorkflowButton(
+                "Enter weigh day results to iShelters",
+                "Copies new weights & flea treatments from Weigh-Day.xlsx into DCWorkbook.xlsx",
+                this::launchMigrateWeighDayResults));
         center.add(Box.createVerticalStrut(18));
 
         center.add(buildStatusCard());
@@ -309,6 +315,166 @@ public final class TCHLauncher extends JFrame {
         }
     }
 
+    private void launchWeighDayWorkflow() {
+        if (taskRunning) {
+            return;
+        }
+        if (workbooksFolder == null) {
+            initializeWorkspaceOnStartup();
+            if (workbooksFolder == null) {
+                return;
+            }
+        }
+
+        LocalDate weighDay = promptForWeighDayDate();
+        if (weighDay == null) {
+            return;
+        }
+
+        Path weighDayPath = workbooksFolder.resolve(DesktopWorkspace.WEIGH_DAY_WORKBOOK);
+        String formattedDate = weighDay.format(DateTimeFormatter.ofPattern("M/d/yyyy"));
+
+        try {
+            if (WeighDayWorkflow.isAlreadyBuiltForDate(weighDayPath, weighDay)) {
+                appendActivity("Weigh-Day.xlsx is already built for " + formattedDate + ". Skipping rebuild.");
+                Object[] options = {"Open Weigh-Day.xlsx", "Close"};
+                int openChoice = JOptionPane.showOptionDialog(
+                        this,
+                        "Weigh-Day.xlsx has already been built for " + formattedDate + ".\n\n"
+                                + "It will not be rebuilt. Would you like to open Weigh-Day.xlsx to view it?",
+                        "Already Built for " + formattedDate,
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.INFORMATION_MESSAGE,
+                        null,
+                        options,
+                        options[0]);
+                if (openChoice == JOptionPane.YES_OPTION && Desktop.isDesktopSupported()) {
+                    Desktop.getDesktop().open(weighDayPath.toFile());
+                }
+                return;
+            }
+        } catch (Exception ex) {
+            ex.printStackTrace(System.err);
+            String friendlyMessage = toFriendlyErrorMessage("Weigh Day", ex);
+            appendActivity("Stopped: " + friendlyMessage.replace('\n', ' '));
+            JOptionPane.showMessageDialog(
+                    this,
+                    friendlyMessage,
+                    "Weigh Day Needs Attention",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        startWorkflow(
+                "Weigh Day",
+                "This will build Weigh-Day.xlsx for " + formattedDate + ".",
+                () -> WeighDayWorkflow.syncShelterRoster(weighDayPath, weighDay));
+    }
+
+    private LocalDate promptForWeighDayDate() {
+        SpinnerDateModel model = new SpinnerDateModel();
+        JSpinner dateSpinner = new JSpinner(model);
+        JSpinner.DateEditor editor = new JSpinner.DateEditor(dateSpinner, "MM/dd/yyyy");
+        dateSpinner.setEditor(editor);
+        dateSpinner.setFont(new Font("Segoe UI", Font.PLAIN, 16));
+        dateSpinner.setPreferredSize(new Dimension(160, 34));
+
+        JPanel panel = new JPanel(new BorderLayout(0, 10));
+        JLabel prompt = new JLabel("When is the next weigh-day? (MM/DD/YYYY)");
+        prompt.setFont(SUBTITLE_FONT);
+        panel.add(prompt, BorderLayout.NORTH);
+        panel.add(dateSpinner, BorderLayout.CENTER);
+
+        int result = JOptionPane.showConfirmDialog(
+                this,
+                panel,
+                "Select Weigh-Day Date",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (result != JOptionPane.OK_OPTION) {
+            return null;
+        }
+        try {
+            dateSpinner.commitEdit();
+        } catch (java.text.ParseException ignored) {
+            // Keep the spinner's current committed date if user typed an incomplete value.
+        }
+        Date selected = (Date) dateSpinner.getValue();
+        return selected.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+    }
+
+    private void launchMigrateWeighDayResults() {
+        if (taskRunning) {
+            return;
+        }
+        if (workbooksFolder == null) {
+            initializeWorkspaceOnStartup();
+            if (workbooksFolder == null) {
+                return;
+            }
+        }
+
+        int choice = JOptionPane.showConfirmDialog(
+                this,
+                "Ready to copy the latest weights and flea treatments from Weigh-Day.xlsx\n"
+                        + "into DCWorkbook.xlsx?\n\n"
+                        + "Please make sure both spreadsheets are saved and closed in Excel first.",
+                "Confirm Copy Weigh-Day Results",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (choice != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        Path weighDayPath = workbooksFolder.resolve(DesktopWorkspace.WEIGH_DAY_WORKBOOK);
+        Path dcPath = workbooksFolder.resolve(DesktopWorkspace.DC_WORKBOOK);
+
+        setRunningState(true, "Copying weigh-day results into DCWorkbook.xlsx…");
+        appendActivity("Copying weights and flea treatments from Weigh-Day.xlsx to DCWorkbook.xlsx...");
+
+        SwingWorker<WeighDayWorkflow.MigrationResult, Void> worker = new SwingWorker<>() {
+            @Override
+            protected WeighDayWorkflow.MigrationResult doInBackground() throws Exception {
+                return WeighDayWorkflow.exportResultsToDCWorkbook(weighDayPath, dcPath);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    WeighDayWorkflow.MigrationResult result = get();
+                    String dateText = result.getWeighDayDate()
+                            .format(DateTimeFormatter.ofPattern("M/d/yyyy"));
+                    setRunningState(false, "Copied weigh-day results into DCWorkbook.xlsx.");
+                    appendActivity("Copied " + result.getMedicalCheckUpCount()
+                            + " weight(s) to Medical Check-Up and "
+                            + result.getPrescriptionCount()
+                            + " flea treatment(s) to Prescriptions for " + dateText + ".");
+                    JOptionPane.showMessageDialog(
+                            TCHLauncher.this,
+                            "Done! Copied weigh-day results for " + dateText + " into DCWorkbook.xlsx:\n\n"
+                                    + "• Medical Check-Up: " + result.getMedicalCheckUpCount() + " row(s)\n"
+                                    + "• Prescriptions: " + result.getPrescriptionCount() + " row(s)\n\n"
+                                    + "You can review DCWorkbook.xlsx in Excel or click 'Run DC Workbook' to send them to iShelters.",
+                            "Results Copied to DCWorkbook",
+                            JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    cause.printStackTrace(System.err);
+                    String friendlyMessage = toFriendlyErrorMessage(
+                            "Enter weigh day results to iShelters", cause);
+                    setRunningState(false, "Copy stopped — see message.");
+                    appendActivity("Stopped: " + friendlyMessage.replace('\n', ' '));
+                    JOptionPane.showMessageDialog(
+                            TCHLauncher.this,
+                            friendlyMessage,
+                            "Needs Attention",
+                            JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        };
+        worker.execute();
+    }
+
     private void startWorkflow(String workflowName, String summary, ThrowingRunnable task) {
         if (taskRunning) {
             return;
@@ -417,7 +583,7 @@ public final class TCHLauncher extends JFrame {
         String[] options = {
                 "DC Workbook (DCWorkbook.xlsx)",
                 "TNR Workbook (TNRWorkbook.xlsx)",
-                "Weigh Day Workbooks (Blue & Purple)"
+                "Weigh Day Workbook (Weigh-Day.xlsx)"
         };
         Object selected = JOptionPane.showInputDialog(
                 this,
@@ -451,8 +617,7 @@ public final class TCHLauncher extends JFrame {
             } else if (choice.startsWith("TNR Workbook")) {
                 DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.TNR_WORKBOOK);
             } else {
-                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.WEIGH_BLUE_WORKBOOK);
-                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.WEIGH_PURPLE_WORKBOOK);
+                DesktopWorkspace.resetWorkbookToBlank(DesktopWorkspace.WEIGH_DAY_WORKBOOK);
             }
             appendActivity("Created fresh blank copy for: " + choice + " (previous file moved to Archive).");
             JOptionPane.showMessageDialog(

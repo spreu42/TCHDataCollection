@@ -4,7 +4,7 @@ This tool transfers animal, TNR, medical, and weigh-day information between Exce
 
 ## User instructions (Volunteer Desktop Setup)
 
-1. Open the **TCH Workbooks** folder on the Desktop (`DCWorkbook.xlsx`, `TNRWorkbook.xlsx`, `BlueQGreenWD.xlsx`, `PurpleWD.xlsx`).
+1. Open the **TCH Workbooks** folder on the Desktop (`DCWorkbook.xlsx`, `TNRWorkbook.xlsx`, `Weigh-Day.xlsx`).
 2. Fill in the information for the animal(s) in the matching workbook, check your entries, **save**, and **close Excel**.
 3. Double-click the **TCH Data Collection** icon on the Desktop.
 4. Click the matching button (**Run DC Workbook**, **Run TNR Workbook**, or **Run Weigh Day**) and confirm when prompted.
@@ -167,22 +167,34 @@ workflows with their original class names are under `src/main/java/prod/`.
 Both use the shared utilities under `src/main/java/helpers/`, including
 `WorkflowSupport`.
 
-The initial weigh-day workflow is under `src/main/java/weighday/` (Java package
-`weighday`). Set `USER_PROD` and `PASS_PROD`, then run
-`weighday.WeighDayWorkflow` with no arguments (or `--roster`) to refresh the
-existing `BlueQGreenWD.xlsx` and `PurpleWD.xlsx` workbooks in that folder. It
-reads the Active Animals By Location table and includes cats at
-`"O" Street Shelter`. Cats whose Sub-Location starts with `P` go to the Purple
-workbook; all other Sub-Locations go to BlueQGreenWD. The workflow preserves
-each workbook's existing layout, updates its row-1 cat count to match that
-workbook's roster, and fills Location, Cat Name, Code, Chip #, and Check-In.
-The Location column contains the Sub-Location value. Chip # is the final four
-Microchip digits, stored as text with a leading apostrophe. Check-In is the most
-recent date in that cat's Check-In History. From Medical History, it fills the
-weight columns for 9/26/26, 10/31/26, and 11/28/26; dates without a recorded
-weight are written as `NA`. The workflow completes Check-In and weight lookups
-for one cat before moving to the next. It does not create templates or populate
-treatment fields.
+The weigh-day workflow is under `src/main/java/weighday/` (Java package
+`weighday`), and its `Weigh-Day.xlsx` template is in `src/main/resources/`.
+Set `USER_PROD` and `PASS_PROD`, then run `weighday.WeighDayWorkflow` with no
+arguments (or `--roster`) to update `Weigh-Day.xlsx` in the Desktop's
+`TCH Workbooks` folder. The workbook has separate `Blue-Green-Q` and `Purple`
+tabs. The workflow reads the Active Animals By Location table and includes cats
+at `"O" Street Shelter`; cats whose Sub-Location starts with `P` go to the
+Purple tab, and all other Sub-Locations go to `Blue-Green-Q`. It updates each
+tab's active roster by cat code, fills Location (from Sub-Location), Cat
+Name, Code, Chip #, and Check-In, and preserves each cat's existing weigh-day
+history. Chip # is the final four Microchip digits, stored as text with a
+leading apostrophe. Check-In is the most recent date in that cat's Check-In
+History.
+
+Each run creates or reuses a dated weight/treatment group, alternating
+Advantage II and Frontline based on the previous group, plus one shared `Other
+last weight and date` column sourced from Medical Check-Ups. The workflow reads
+completed (`Given`) flea-medication records and the profile alert banner. It
+marks recent treatments `Skip`, flea-product allergies `No` (and adds the
+alert text to Notes), and leaves the product and Treatment Date cells blank
+for cats due for treatment. The existing Recommended Dose column is filled
+only for due cats with a usable weight: Advantage II uses 0.23 mL below 5 lb,
+0.4 mL from 5 to under 9 lb, and 0.8 mL at 9 lb or more; Frontline uses
+0.25 mL up to and including 5 lb, otherwise 0.5 mL. A recorded Bravecto
+treatment suppresses treatment for three months. The row-1 summary shows the
+tab's cat total and dose counts for that run. Location values are bold and
+color-coded by prefix: B blue, Q red, G green, and P purple. Weight-gain/loss
+alert formatting remains pending coordinator guidance.
 
 Run `helpers.RulesHelper` from an IDE (or pass `--list`) to print the current
 processing-rule catalog. Rules marked as awaiting criteria are documented but

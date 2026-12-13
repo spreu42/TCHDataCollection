@@ -35,24 +35,29 @@ public final class UpdatesSheetHelper {
             "Primary Color",
             "Status Change Date",
             "Ready to be Adopted",
-            "Display on the Web"
+            "Display on the Web",
+            "Change Prescription - Add new on Prescriptions Sheet",
+            "End Prescription",
+            "Prescription Change Date"
     };
     private static final String[] VALIDATION_NAMES = {
             "UpdatesPrimaryBreed",
             "UpdatesStatus",
             "UpdatesGender",
             "UpdatesPrimaryColor",
-            "UpdatesYesNo"
+            "UpdatesYesNo",
+            "UpdatesMedication"
     };
     private static final String[] VALIDATION_HEADERS = {
             "Primary Breed",
             "Status",
             "Gender",
             "Primary Color",
-            "Yes or No"
+            "Yes or No",
+            "Medication"
     };
-    private static final int[] SOURCE_VALIDATION_COLUMNS = { 0, 2, 3, 4, 24 };
-    private static final int[] NEW_ANIMAL_HEADER_COLUMNS = { 0, 0, 3, 8, 10, 11, 9, 6, 7 };
+    private static final int[] SOURCE_VALIDATION_COLUMNS = { 0, 2, 3, 4, 24, 25 };
+    private static final int[] NEW_ANIMAL_HEADER_COLUMNS = { 0, 0, 3, 8, 10, 11, 9, 6, 7, 0, 0, 9 };
     private static final int VALIDATION_ROWS = 1000;
 
     private UpdatesSheetHelper() {
@@ -208,7 +213,7 @@ public final class UpdatesSheetHelper {
         if (updatesSheet.getPaneInformation() == null) {
             updatesSheet.createFreezePane(0, 1);
         }
-        int[] widths = { 26, 26, 30, 30, 20, 30, 24, 28, 24 };
+        int[] widths = { 26, 26, 30, 30, 20, 30, 24, 28, 24, 42, 30, 26 };
         for (int columnIndex = 0; columnIndex < widths.length; columnIndex++) {
             updatesSheet.setColumnWidth(columnIndex, widths[columnIndex] * 256);
         }
@@ -218,19 +223,24 @@ public final class UpdatesSheetHelper {
             Cell dateTemplate = templateData == null ? null : templateData.getCell(9);
             if (dateTemplate != null) {
                 updatesSheet.setDefaultColumnStyle(6, dateTemplate.getCellStyle());
+                updatesSheet.setDefaultColumnStyle(11, dateTemplate.getCellStyle());
             }
         }
 
-        if (updatesSheet.getDataValidations().isEmpty()) {
-            addListValidation(workbook, updatesSheet, 2, "UpdatesPrimaryBreed");
-            addListValidation(workbook, updatesSheet, 3, "UpdatesStatus");
-            addListValidation(workbook, updatesSheet, 4, "UpdatesGender");
-            addListValidation(workbook, updatesSheet, 5, "UpdatesPrimaryColor");
-            addListValidation(workbook, updatesSheet, 7, "UpdatesYesNo");
-            addListValidation(workbook, updatesSheet, 8, "UpdatesYesNo");
-            addDateValidation(updatesSheet, 6);
-            addTextRequiredValidation(updatesSheet, 0);
+        if (updatesSheet instanceof org.apache.poi.xssf.usermodel.XSSFSheet xssfUpdates) {
+            xssfUpdates.getCTWorksheet().unsetDataValidations();
         }
+        addListValidation(workbook, updatesSheet, 2, "UpdatesPrimaryBreed");
+        addListValidation(workbook, updatesSheet, 3, "UpdatesStatus");
+        addListValidation(workbook, updatesSheet, 4, "UpdatesGender");
+        addListValidation(workbook, updatesSheet, 5, "UpdatesPrimaryColor");
+        addListValidation(workbook, updatesSheet, 7, "UpdatesYesNo");
+        addListValidation(workbook, updatesSheet, 8, "UpdatesYesNo");
+        addListValidation(workbook, updatesSheet, 9, "UpdatesMedication");
+        addListValidation(workbook, updatesSheet, 10, "UpdatesMedication");
+        addDateValidation(updatesSheet, 6);
+        addDateValidation(updatesSheet, 11);
+        addTextRequiredValidation(updatesSheet, 0);
         removeFormattingOnlyRows(updatesSheet);
     }
 

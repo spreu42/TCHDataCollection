@@ -46,6 +46,7 @@ Copy-Item -Path (Join-Path $projectRoot "installer\Install-TCH.bat") -Destinatio
 
 $destTemplates = Join-Path $installerDir "templates"
 Copy-Item -Path $templatesDir -Destination $destTemplates -Recurse -Force
+Copy-Item -Path (Join-Path $projectRoot "src\main\resources\Weigh-Day.xlsx") -Destination (Join-Path $destTemplates "Weigh-Day.xlsx") -Force
 
 Remove-Item -Path $jpackageInput -Recurse -Force
 

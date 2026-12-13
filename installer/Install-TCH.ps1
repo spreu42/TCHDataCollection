@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($desktopDir) -or -not (Test-Path $desktopDir)) 
 $workbooksDir = Join-Path $desktopDir "TCH Workbooks"
 New-Item -ItemType Directory -Force -Path $workbooksDir | Out-Null
 
-$workbooks = @("DCWorkbook.xlsx", "TNRWorkbook.xlsx", "BlueQGreenWD.xlsx", "PurpleWD.xlsx")
+$workbooks = @("DCWorkbook.xlsx", "TNRWorkbook.xlsx", "Weigh-Day.xlsx")
 foreach ($wb in $workbooks) {
     $dest = Join-Path $workbooksDir $wb
     $src = Join-Path $sourceTemplates $wb
