@@ -1592,14 +1592,14 @@ public final class WeighDayWorkflow {
             addWeightChangeYellowFormatting(trending, currentWeightCol - 1, currentWeightCol);
         }
 
-        // Keep only the last 3 weight columns visible
+        // Keep 3 historical weights + 1 current weight column visible (4 total)
         List<Integer> weightCols = new ArrayList<>();
         for (int c = 0; c < header.getLastCellNum(); c++) {
             if (parseWeightHeader(readText(header.getCell(c))) != null) {
                 weightCols.add(c);
             }
         }
-        int hideBefore = Math.max(0, weightCols.size() - 3);
+        int hideBefore = Math.max(0, weightCols.size() - 4);
         for (int i = 0; i < weightCols.size(); i++) {
             trending.setColumnHidden(weightCols.get(i), i < hideBefore);
         }
@@ -1733,9 +1733,10 @@ public final class WeighDayWorkflow {
         }
         String prevLetter = CellReference.convertNumToColString(prevCol);
         String currLetter = CellReference.convertNumToColString(currCol);
-        String formula = "AND(ISNUMBER(" + prevLetter + "3),ISNUMBER(" + currLetter + "3),"
-                + prevLetter + "3>0,ABS(" + currLetter + "3-" + prevLetter + "3)/"
-                + prevLetter + "3>=0.05)";
+        String prevVal = "IFERROR(VALUE(TRIM(SUBSTITUTE(SUBSTITUTE(LOWER(" + prevLetter + "3),\"lbs\",\"\"),\"lb\",\"\"))),0)";
+        String currVal = "IFERROR(VALUE(TRIM(SUBSTITUTE(SUBSTITUTE(LOWER(" + currLetter + "3),\"lbs\",\"\"),\"lb\",\"\"))),0)";
+        String formula = "AND(" + prevVal + ">0," + currVal + ">0,ABS(" + currVal + "-" + prevVal + ")/"
+                + prevVal + ">=0.05)";
         SheetConditionalFormatting scf = sheet.getSheetConditionalFormatting();
         ConditionalFormattingRule rule = scf.createConditionalFormattingRule(formula);
         PatternFormatting fill = rule.createPatternFormatting();
@@ -1847,13 +1848,6 @@ public final class WeighDayWorkflow {
 
     private static void addTreatmentGroupValidations(Sheet sheet, int weightCol, int treatmentCol) {
         DataValidationHelper helper = sheet.getDataValidationHelper();
-        DataValidationConstraint weightConstraint = helper.createDecimalConstraint(
-                DataValidationConstraint.OperatorType.GREATER_OR_EQUAL, "0", null);
-        DataValidation weightDv = helper.createValidation(
-                weightConstraint, new CellRangeAddressList(FIRST_DATA_ROW, 1000, weightCol, weightCol));
-        weightDv.setShowErrorBox(true);
-        sheet.addValidationData(weightDv);
-
         String colLetter = CellReference.convertNumToColString(treatmentCol);
         String formula = "=OR(ISNUMBER(" + colLetter + "5),"
                 + "LEFT(LOWER(" + colLetter + "5),4)=\"skip\","
