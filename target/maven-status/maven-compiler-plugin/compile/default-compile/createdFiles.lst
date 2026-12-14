@@ -5,6 +5,7 @@ launchers\TCHLauncher$3.class
 weighday\WeighDayWorkflow$MovedCell.class
 weighday\WeighDayWorkflow$ExportedWeight.class
 weighday\WeighDayWorkflow$MigrationResult.class
+launchers\TCHLauncher$4.class
 weighday\WeighDayWorkflow$1.class
 weighday\WeighDayWorkflow$TreatmentGroup.class
 weighday\WeighDayWorkflow$SheetStats.class

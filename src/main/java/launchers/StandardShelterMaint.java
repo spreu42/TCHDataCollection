@@ -79,6 +79,7 @@ public class StandardShelterMaint {
                 Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
                         driver, "https://ishelter.ishelters.com/as/");
 
+                System.out.println("[Debug] Phase 1: Add New Person");
                 SpreadsheetRowHelper.processRows(
                         addPersonSheet,
                         workbook,
@@ -100,6 +101,8 @@ public class StandardShelterMaint {
                 }
                 final int totalNewAnimalRows = countedNewAnimalRows;
                 int[] remainingNewAnimalRows = { totalNewAnimalRows };
+                System.out.println("[Debug] Phase 2: New Intake - Add ("
+                        + totalNewAnimalRows + " row(s))");
                 SpreadsheetRowHelper.processRows(
                         newCatSheet,
                         workbook,
@@ -153,6 +156,8 @@ public class StandardShelterMaint {
                                 + ": the cat count is filled, but the cat-name list is blank.");
                     }
                 }
+                System.out.println("[Debug] Phase 3: New Intake - Check-In (newlyAddedAnimalName="
+                        + newlyAddedAnimalName + ")");
                 String[] directCheckInAnimalName = { newlyAddedAnimalName };
                 SpreadsheetRowHelper.processRows(
                         checkinSheet,
@@ -168,6 +173,7 @@ public class StandardShelterMaint {
                             directCheckInAnimalName[0] = null;
                             rowFailureRecovery.run();
                         });
+                System.out.println("[Debug] Phase 4: Updates");
                 SpreadsheetRowHelper.processRows(
                         updatesSheet,
                         workbook,
@@ -176,6 +182,7 @@ public class StandardShelterMaint {
                         rowIndex -> UpdatesWorkflow.updateExistingCat(
                                 driver, updatesSheet, rowIndex, workbook),
                         rowFailureRecovery);
+                System.out.println("[Debug] Phase 5: Medical Procedure");
                 SpreadsheetRowHelper.processRows(
                         procedureSheet,
                         workbook,
@@ -184,6 +191,7 @@ public class StandardShelterMaint {
                                 procedureSheet, "Medical Procedure", rowIndex),
                         rowIndex -> MedicalProcedureWorkflow.addProcedure(driver, procedureSheet, rowIndex),
                         rowFailureRecovery);
+                System.out.println("[Debug] Phase 6: Vaccinations");
                 SpreadsheetRowHelper.processRows(
                         vaccSheet,
                         workbook,
@@ -192,6 +200,7 @@ public class StandardShelterMaint {
                                 vaccSheet, "Vaccinations", rowIndex),
                         rowIndex -> VaccinationWorkflow.addVaccinations(driver, vaccSheet, rowIndex),
                         rowFailureRecovery);
+                System.out.println("[Debug] Phase 7: Diagnostics");
                 SpreadsheetRowHelper.processRows(
                         diagSheet,
                         workbook,
@@ -200,6 +209,7 @@ public class StandardShelterMaint {
                                 diagSheet, "Diagnostics", rowIndex),
                         rowIndex -> DiagnosticsWorkflow.addDiagnostics(driver, diagSheet, rowIndex),
                         rowFailureRecovery);
+                System.out.println("[Debug] Phase 8: Medical Check-Up");
                 SpreadsheetRowHelper.processRows(
                         medCheckSheet,
                         workbook,
@@ -208,6 +218,7 @@ public class StandardShelterMaint {
                                 medCheckSheet, "Medical Check-Up", rowIndex),
                         rowIndex -> MedicalCheckUpWorkflow.addMedCheck(driver, medCheckSheet, rowIndex),
                         rowFailureRecovery);
+                System.out.println("[Debug] Phase 9: Prescriptions");
                 PrescriptionWorkflow.Context prescriptionContext = new PrescriptionWorkflow.Context();
                 SpreadsheetRowHelper.processRows(
                         prescriptionSheet,

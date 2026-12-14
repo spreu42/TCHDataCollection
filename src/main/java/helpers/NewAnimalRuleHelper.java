@@ -13,8 +13,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class NewAnimalRuleHelper {
     private static final int ANIMAL_NAME_COLUMN = 0;
@@ -46,38 +49,65 @@ public final class NewAnimalRuleHelper {
 
         CellStyle dateStyle = createDateStyle(workbook);
         boolean changed = false;
-        for (Map.Entry<String, LocalDate> newAnimal : newAnimalBirthDates.entrySet()) {
-            String animalName = newAnimal.getKey();
-            LocalDate checkInDate = findCheckInDate(checkInSheet, animalName, currentDate);
+        Set<String> processedAnimalNames = new HashSet<>();
+        for (int rowIndex = 1; rowIndex <= checkInSheet.getLastRowNum(); rowIndex++) {
+            String catNames = WorkflowSupport.getCellValueAsString(
+                    WorkflowSupport.getCell(checkInSheet, rowIndex, CHECK_IN_NAMES_COLUMN));
+            LocalDate checkInDate = DateHelper.getCellValueAsDate(
+                    WorkflowSupport.getCell(checkInSheet, rowIndex, CHECK_IN_DATE_COLUMN));
             if (checkInDate == null) {
-                System.err.println(
-                        "[Rule warning] No Check-In row matched newly added animal '"
-                                + animalName + "'; procedure and vaccination defaults were not generated.");
-                continue;
+                checkInDate = currentDate;
             }
 
-            LocalDate procedureDate = RulesHelper.newCatNeededDate(
-                    newAnimal.getValue(), checkInDate, null);
-            changed |= ensureProcedureRow(
-                    procedureSheet, animalName, procedureDate, dateStyle);
+            for (String enteredName : catNames.split(";")) {
+                String animalName = enteredName.trim();
+                if (animalName.isEmpty()
+                        || !processedAnimalNames.add(animalName.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                LocalDate dateOfBirth = findDateOfBirth(newAnimalBirthDates, animalName);
 
-            String vaccineType = RulesHelper.firstVaccinationType(
-                    newAnimal.getValue(), checkInDate);
-            LocalDate vaccinationDate = RulesHelper.firstVaccinationNeededDate(
-                    newAnimal.getValue(), checkInDate, null);
-            changed |= ensureNeededRow(
-                    vaccinationSheet,
-                    animalName,
-                    vaccineType,
-                    vaccinationDate,
-                    "Given",
-                    "Vaccinations",
-                    dateStyle);
+                LocalDate procedureDate = RulesHelper.newCatNeededDate(
+                        dateOfBirth, checkInDate, null);
+                changed |= ensureProcedureRow(
+                        procedureSheet, animalName, procedureDate, dateStyle);
+
+                String vaccineType = RulesHelper.firstVaccinationType(
+                        dateOfBirth, checkInDate);
+                LocalDate vaccinationDate = RulesHelper.firstVaccinationNeededDate(
+                        dateOfBirth, checkInDate, null);
+                changed |= ensureNeededRow(
+                        vaccinationSheet,
+                        animalName,
+                        vaccineType,
+                        vaccinationDate,
+                        "Given",
+                        "Vaccinations",
+                        dateStyle);
+            }
         }
 
         if (changed) {
             SpreadsheetRowHelper.saveWorkbookNow(workbook, workbookFile);
         }
+    }
+
+    private static LocalDate findDateOfBirth(
+            Map<String, LocalDate> newAnimalBirthDates, String animalName) {
+        if (newAnimalBirthDates == null || newAnimalBirthDates.isEmpty()) {
+            return null;
+        }
+        LocalDate exactMatch = newAnimalBirthDates.get(animalName);
+        if (exactMatch != null) {
+            return exactMatch;
+        }
+        for (Map.Entry<String, LocalDate> entry : newAnimalBirthDates.entrySet()) {
+            if (entry.getKey() != null
+                    && entry.getKey().trim().equalsIgnoreCase(animalName.trim())) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     private static boolean ensureProcedureRow(
@@ -182,22 +212,6 @@ public final class NewAnimalRuleHelper {
             }
         }
         return false;
-    }
-
-    private static LocalDate findCheckInDate(Sheet checkInSheet, String animalName, LocalDate currentDate) {
-        for (int rowIndex = 1; rowIndex <= checkInSheet.getLastRowNum(); rowIndex++) {
-            String catNames = WorkflowSupport.getCellValueAsString(
-                    WorkflowSupport.getCell(checkInSheet, rowIndex, CHECK_IN_NAMES_COLUMN));
-            for (String name : catNames.split(";")) {
-                if (!name.trim().equalsIgnoreCase(animalName.trim())) {
-                    continue;
-                }
-                LocalDate checkInDate = DateHelper.getCellValueAsDate(
-                        WorkflowSupport.getCell(checkInSheet, rowIndex, CHECK_IN_DATE_COLUMN));
-                return checkInDate == null ? currentDate : checkInDate;
-            }
-        }
-        return null;
     }
 
     private static CellStyle createDateStyle(Workbook workbook) {

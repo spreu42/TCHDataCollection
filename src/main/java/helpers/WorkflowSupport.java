@@ -130,10 +130,13 @@ public final class WorkflowSupport {
         }
 
         String currentLocation = currentLocationElement.getDomProperty("textContent");
+        String trimmedLocation = currentLocation == null ? "" : currentLocation.trim();
         boolean approvedLocation = RulesHelper.isApprovedExistingCatLocation(currentLocation);
         boolean returnedCatOnCheckIn = checkInSearch
                 && RulesHelper.isReturnedCatLocation(currentLocation);
-        if (!approvedLocation && !returnedCatOnCheckIn) {
+        boolean newlyAddedBlankLocationOnCheckIn = checkInSearch
+                && (trimmedLocation.isEmpty() || "None".equalsIgnoreCase(trimmedLocation));
+        if (!approvedLocation && !returnedCatOnCheckIn && !newlyAddedBlankLocationOnCheckIn) {
             String displayedLocation = currentLocation == null || currentLocation.trim().isEmpty()
                     ? "<blank>"
                     : currentLocation.trim();

@@ -29,6 +29,8 @@ import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Image;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
@@ -46,6 +48,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Simple, high-contrast desktop launcher for TCH volunteers.
@@ -69,11 +73,19 @@ public final class TCHLauncher extends JFrame {
     private final JLabel statusLabel = new JLabel("Ready! Choose a workbook below when you are done in Excel.");
     private final JProgressBar progressBar = new JProgressBar();
     private final JTextArea activityArea = new JTextArea(6, 40);
+    private final StringBuilder backendLog = new StringBuilder();
 
     private Path workbooksFolder;
     private volatile boolean taskRunning = false;
 
+    private static final Logger CDP_FINDER_LOGGER =
+            Logger.getLogger("org.openqa.selenium.devtools.CdpVersionFinder");
+    private static final Logger CHROMIUM_DRIVER_LOGGER =
+            Logger.getLogger("org.openqa.selenium.chromium.ChromiumDriver");
+
     public static void main(String[] args) {
+        CDP_FINDER_LOGGER.setLevel(Level.SEVERE);
+        CHROMIUM_DRIVER_LOGGER.setLevel(Level.SEVERE);
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } catch (Exception ignored) {
@@ -84,6 +96,7 @@ public final class TCHLauncher extends JFrame {
 
         SwingUtilities.invokeLater(() -> {
             TCHLauncher launcher = new TCHLauncher();
+            attachLiveConsoleStream(launcher);
             launcher.setVisible(true);
             launcher.initializeWorkspaceOnStartup();
         });
@@ -250,6 +263,9 @@ public final class TCHLauncher extends JFrame {
         JButton resetBtn = createUtilityButton("Get Fresh Blank Workbook...");
         resetBtn.addActionListener(e -> promptResetWorkbook());
 
+        JButton copyLogBtn = createUtilityButton("Copy Log");
+        copyLogBtn.addActionListener(e -> copyLogToClipboard());
+
         actionButtons.add(openFolderBtn);
         actionButtons.add(resetBtn);
 
@@ -259,6 +275,8 @@ public final class TCHLauncher extends JFrame {
         left.add(openFolderBtn);
         left.add(Box.createHorizontalStrut(10));
         left.add(resetBtn);
+        left.add(Box.createHorizontalStrut(10));
+        left.add(copyLogBtn);
 
         footer.add(left, BorderLayout.WEST);
         return footer;
@@ -336,22 +354,48 @@ public final class TCHLauncher extends JFrame {
 
         try {
             if (WeighDayWorkflow.isAlreadyBuiltForDate(weighDayPath, weighDay)) {
-                appendActivity("Weigh-Day.xlsx is already built for " + formattedDate + ". Skipping rebuild.");
-                Object[] options = {"Open Weigh-Day.xlsx", "Close"};
-                int openChoice = JOptionPane.showOptionDialog(
+                if (LocalDate.now().isAfter(weighDay)) {
+                    appendActivity("Weigh-Day.xlsx is already built for past weigh day "
+                            + formattedDate + ". Skipping rebuild.");
+                    Object[] options = {"Open Weigh-Day.xlsx", "Close"};
+                    int openChoice = JOptionPane.showOptionDialog(
+                            this,
+                            "Weigh-Day.xlsx has already been built for " + formattedDate + ".\n\n"
+                                    + "Because that weigh day has passed, it will not be rebuilt.\n"
+                                    + "Would you like to open Weigh-Day.xlsx to view it?",
+                            "Already Built for " + formattedDate,
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.INFORMATION_MESSAGE,
+                            null,
+                            options,
+                            options[0]);
+                    if (openChoice == JOptionPane.YES_OPTION && Desktop.isDesktopSupported()) {
+                        Desktop.getDesktop().open(weighDayPath.toFile());
+                    }
+                    return;
+                }
+
+                Object[] options = {"Rebuild / Refresh", "Open to View", "Cancel"};
+                int rebuildChoice = JOptionPane.showOptionDialog(
                         this,
-                        "Weigh-Day.xlsx has already been built for " + formattedDate + ".\n\n"
-                                + "It will not be rebuilt. Would you like to open Weigh-Day.xlsx to view it?",
-                        "Already Built for " + formattedDate,
-                        JOptionPane.YES_NO_OPTION,
-                        JOptionPane.INFORMATION_MESSAGE,
+                        "Weigh-Day.xlsx already has a column for " + formattedDate + ".\n\n"
+                                + "Would you like to rebuild/refresh it with the latest iShelters data,\n"
+                                + "or open Weigh-Day.xlsx just to view it?",
+                        "Weigh-Day Already Built for " + formattedDate,
+                        JOptionPane.YES_NO_CANCEL_OPTION,
+                        JOptionPane.QUESTION_MESSAGE,
                         null,
                         options,
                         options[0]);
-                if (openChoice == JOptionPane.YES_OPTION && Desktop.isDesktopSupported()) {
-                    Desktop.getDesktop().open(weighDayPath.toFile());
+                if (rebuildChoice == JOptionPane.NO_OPTION) {
+                    if (Desktop.isDesktopSupported()) {
+                        Desktop.getDesktop().open(weighDayPath.toFile());
+                    }
+                    return;
                 }
-                return;
+                if (rebuildChoice != JOptionPane.YES_OPTION) {
+                    return;
+                }
             }
         } catch (Exception ex) {
             ex.printStackTrace(System.err);
@@ -556,10 +600,35 @@ public final class TCHLauncher extends JFrame {
         }
     }
 
+    private void copyLogToClipboard() {
+        String logText;
+        synchronized (backendLog) {
+            logText = backendLog.toString();
+        }
+        if (logText.isBlank()) {
+            logText = activityArea.getText();
+        }
+        StringSelection selection = new StringSelection(logText);
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
+        JOptionPane.showMessageDialog(
+                this,
+                "Copied the full diagnostic log to your clipboard.",
+                "Log Copied",
+                JOptionPane.INFORMATION_MESSAGE);
+    }
+
     private void appendActivity(String message) {
         String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("h:mm:ss a"));
-        activityArea.append("[" + time + "] " + message + "\n");
+        String formatted = "[" + time + "] " + message;
+        activityArea.append(formatted + "\n");
         activityArea.setCaretPosition(activityArea.getDocument().getLength());
+        appendBackendLog(formatted);
+    }
+
+    private void appendBackendLog(String line) {
+        synchronized (backendLog) {
+            backendLog.append(line).append('\n');
+        }
     }
 
     private void openWorkbooksFolder() {
@@ -671,21 +740,74 @@ public final class TCHLauncher extends JFrame {
         return null;
     }
 
+    private static OutputStream logFileStream;
+
     private static void redirectLogsToFile() {
         try {
             Path logDir = DesktopWorkspace.getLogDirectory();
             Files.createDirectories(logDir);
             Path logFile = logDir.resolve("tch-launcher.log");
-            OutputStream fileOut = Files.newOutputStream(
+            logFileStream = Files.newOutputStream(
                     logFile,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);
-            PrintStream tee = new PrintStream(fileOut, true, StandardCharsets.UTF_8);
+            PrintStream tee = new PrintStream(logFileStream, true, StandardCharsets.UTF_8);
             System.setOut(tee);
             System.setErr(tee);
         } catch (IOException ignored) {
             // Keep default streams if log file cannot be opened.
         }
+    }
+
+    private static void attachLiveConsoleStream(TCHLauncher launcher) {
+        OutputStream liveOut = new OutputStream() {
+            private final java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+
+            @Override
+            public synchronized void write(int b) throws IOException {
+                if (logFileStream != null) {
+                    logFileStream.write(b);
+                }
+                if (b == '\n') {
+                    flushBuffer();
+                } else if (b != '\r') {
+                    buffer.write(b);
+                }
+            }
+
+            @Override
+            public synchronized void write(byte[] b, int off, int len) throws IOException {
+                if (logFileStream != null) {
+                    logFileStream.write(b, off, len);
+                }
+                for (int i = off; i < off + len; i++) {
+                    byte ch = b[i];
+                    if (ch == '\n') {
+                        flushBuffer();
+                    } else if (ch != '\r') {
+                        buffer.write(ch);
+                    }
+                }
+            }
+
+            @Override
+            public synchronized void flush() throws IOException {
+                if (logFileStream != null) {
+                    logFileStream.flush();
+                }
+            }
+
+            private void flushBuffer() {
+                String line = buffer.toString(StandardCharsets.UTF_8);
+                buffer.reset();
+                if (!line.isEmpty()) {
+                    launcher.appendBackendLog(line);
+                }
+            }
+        };
+        PrintStream livePrint = new PrintStream(liveOut, true, StandardCharsets.UTF_8);
+        System.setOut(livePrint);
+        System.setErr(livePrint);
     }
 
     @FunctionalInterface

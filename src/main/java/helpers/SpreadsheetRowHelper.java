@@ -58,7 +58,11 @@ public final class SpreadsheetRowHelper {
             }
 
             try {
+                System.out.println("[Debug] Processing " + sheet.getSheetName()
+                        + " row " + (rowIndex + 1) + "...");
                 processRow.accept(rowIndex);
+                System.out.println("[Debug] Completed " + sheet.getSheetName()
+                        + " row " + (rowIndex + 1) + ".");
             } catch (RuntimeException failure) {
                 System.err.println(
                         "[Workflow failure] " + sheet.getSheetName() + " row " + (rowIndex + 1)

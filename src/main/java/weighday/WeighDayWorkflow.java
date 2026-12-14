@@ -44,7 +44,9 @@ public final class WeighDayWorkflow {
     public static final String BLUE_ROSTER_SHEET = "Blue-Green-Q";
     public static final String PURPLE_ROSTER_SHEET = "Purple";
     public static final String ROSTER_SHEET = BLUE_ROSTER_SHEET;
-    public static final String REPORT_SHEET = "Problem Weights";
+    public static final String REPORT_SHEET = "Weight Trending";
+    private static final int TRENDING_HEADER_ROW = 1;
+    private static final int TRENDING_FIRST_DATA_ROW = 2;
 
     private static final String DEFAULT_WORKBOOK = "src/main/resources/Weigh-Day.xlsx";
     private static final String PRODUCTION_BASE_URL =
@@ -235,12 +237,19 @@ public final class WeighDayWorkflow {
                 boolean skipped = lowerMarker.startsWith("no") || lowerMarker.startsWith("skip");
                 boolean given = !skipped && !marker.isEmpty();
                 if (given) {
+                    FleaProduct effectiveProduct = group.product;
+                    if (lowerMarker.startsWith("give ")) {
+                        FleaProduct parsed = parseFleaProduct(marker);
+                        if (parsed != null) {
+                            effectiveProduct = parsed;
+                        }
+                    }
                     String recommendedDose = readText(row.getCell(doseCol));
                     String rawDose = isNumericText(marker) ? marker : recommendedDose;
                     if (!rawDose.isEmpty()) {
                         prescriptionsOut.add(new ExportedPrescription(
                                 catName,
-                                toDcMedicationName(group.product),
+                                toDcMedicationName(effectiveProduct),
                                 formatDoseWithUnits(rawDose),
                                 group.date));
                     }
@@ -384,10 +393,10 @@ public final class WeighDayWorkflow {
         }
 
         RunPlan runPlan = inspectWorkbook(workbookPath, weighDay);
-        if (runPlan.isAlreadyBuilt()) {
+        if (runPlan.isAlreadyBuilt() && LocalDate.now().isAfter(weighDay)) {
             System.out.println("Weigh-Day workbook " + workbookPath.toAbsolutePath()
-                    + " is already built for " + weighDay.format(DISPLAY_DATE_FORMAT)
-                    + "; skipping rebuild.");
+                    + " is already built for past weigh day "
+                    + weighDay.format(DISPLAY_DATE_FORMAT) + "; skipping rebuild.");
             return;
         }
         String username = requireEnvironmentVariable("USER_PROD");
@@ -463,8 +472,6 @@ public final class WeighDayWorkflow {
             String sourceCell = workbookName + " row " + (FIRST_DATA_ROW + index + 1);
             WorkflowSupport.openAnimalFromSearch(driver, cat.name, sourceCell);
             cat.allergyBanner = readAllergyBanner(driver);
-            cat.checkInDate = readLatestCheckInDate(driver, cat.name);
-            returnToAnimalProfile(driver);
             readMedicalHistory(driver, cat);
             SheetPlan sheetPlan = runPlan.sheetPlan(workbookName);
             applyTreatmentPlan(cat, runPlan.previousWeightFor(cat.code),
@@ -664,9 +671,20 @@ public final class WeighDayWorkflow {
             LocalDate previousWeighDay,
             FleaProduct product,
             LocalDate weighDay) {
+        FleaProduct effectiveProduct = product;
         if (!cat.allergyBanner.isEmpty()) {
-            cat.treatmentMarker = "No - Allergy to " + formatAllergyMedication(cat.allergyBanner);
-            return;
+            String lowerAllergy = cat.allergyBanner.toLowerCase();
+            boolean allergicFrontline = lowerAllergy.contains("frontline");
+            boolean allergicAdvantage = lowerAllergy.contains("advantage");
+            if ((allergicFrontline && allergicAdvantage) || (!allergicFrontline && !allergicAdvantage)) {
+                cat.treatmentMarker = "No - Allergy to " + formatAllergyMedication(cat.allergyBanner);
+                return;
+            }
+            if ((product == FleaProduct.FRONTLINE && allergicFrontline)
+                    || (product == FleaProduct.ADVANTAGE && allergicAdvantage)) {
+                effectiveProduct = product.alternating();
+                cat.usesAlternateProduct = true;
+            }
         }
 
         if (cat.latestFleaTreatment != null
@@ -678,7 +696,7 @@ public final class WeighDayWorkflow {
         }
         if (cat.latestFleaTreatment != null
                 && cat.latestFleaTreatment.product != FleaProduct.BRAVECTO
-                && cat.latestFleaTreatment.date.plusMonths(1).isAfter(weighDay)) {
+                && cat.latestFleaTreatment.date.plusWeeks(2).isAfter(weighDay)) {
             cat.treatmentMarker = "Skip - " + cat.latestFleaTreatment.product.label
                     + " given on " + cat.latestFleaTreatment.date.format(DISPLAY_DATE_FORMAT);
             return;
@@ -695,7 +713,11 @@ public final class WeighDayWorkflow {
             return;
         }
 
-        cat.dose = doseFor(product, doseWeight.pounds);
+        cat.dose = doseFor(effectiveProduct, doseWeight.pounds);
+        if (cat.usesAlternateProduct) {
+            cat.treatmentMarker = "Give " + effectiveProduct.label
+                    + " (Allergy to " + formatAllergyMedication(cat.allergyBanner) + ")";
+        }
     }
 
     private static String formatAllergyMedication(String allergyBanner) {
@@ -952,6 +974,8 @@ public final class WeighDayWorkflow {
                     purpleCats, runPlan, movedFromBlue);
             updateSummaries(workbook, blueSheet, purpleSheet,
                     blueCats, purpleCats, blueStats, purpleStats, runPlan);
+            updateWeightTrendingSheet(workbook, blueSheet, purpleSheet,
+                    blueCats, purpleCats, runPlan);
             writeWorkbook(workbook, workbookPath);
         }
     }
@@ -1031,7 +1055,6 @@ public final class WeighDayWorkflow {
         int nameColumn = findHeaderColumn(header, "Cat Name");
         int codeColumn = findHeaderColumn(header, "Code");
         int chipColumn = findHeaderColumn(header, "Chip #");
-        int checkInColumn = findHeaderColumn(header, "Check-In");
         int recommendedDoseColumn = findHeaderColumn(header, "Recommended Dose");
         int notesColumn = findOptionalHeaderColumn(header, "Notes");
         if (notesColumn < 0 && cats.stream().anyMatch(cat -> !cat.allergyBanner.isEmpty())) {
@@ -1096,6 +1119,7 @@ public final class WeighDayWorkflow {
         Map<Character, Font> locationFonts = createLocationFonts(workbook);
         Map<String, CellStyle> locationStyles = new LinkedHashMap<>();
         Map<String, Integer> doseCounts = new LinkedHashMap<>();
+        Map<String, Integer> alternateDoseCounts = new LinkedHashMap<>();
         int doseUnavailableCount = 0;
         int nextRowIndex = Math.max(FIRST_DATA_ROW, previousLastRow + 1);
         int lastRosterRow = FIRST_DATA_ROW - 1;
@@ -1118,7 +1142,6 @@ public final class WeighDayWorkflow {
             clearCell(row, nameColumn);
             clearCell(row, codeColumn);
             clearCell(row, chipColumn);
-            clearCell(row, checkInColumn);
             clearCell(row, recommendedDoseColumn);
             setText(row, locationColumn, cat.location);
             setLocationFont(workbook, row.getCell(locationColumn), cat.location,
@@ -1126,11 +1149,10 @@ public final class WeighDayWorkflow {
             setText(row, nameColumn, cat.name);
             setText(row, codeColumn, cat.code);
             setText(row, chipColumn, cat.chip);
-            setDate(row, checkInColumn, cat.checkInDate, workbook);
 
-            if (group.weightColumn >= 0 && !sheetPlan.runGroupAlreadyExisted) {
-                Cell currentWeight = row.getCell(group.weightColumn);
-                if (currentWeight == null) {
+            if (group.weightColumn >= 0) {
+                clearCell(row, group.weightColumn);
+                if (row.getCell(group.weightColumn) == null) {
                     row.createCell(group.weightColumn);
                 }
             }
@@ -1143,32 +1165,16 @@ public final class WeighDayWorkflow {
                     clearCell(row, group.otherWeightColumn);
                 }
             }
-            if (!sheetPlan.runGroupAlreadyExisted) {
+            if (group.treatmentColumn >= 0) {
+                clearCell(row, group.treatmentColumn);
                 setText(row, group.treatmentColumn, cat.treatmentMarker);
-                if (cat.dose != null) {
-                    setDecimal(workbook, row, recommendedDoseColumn, cat.dose);
-                    incrementDoseCount(doseCounts, cat.dose);
-                } else if (cat.doseUnavailable) {
-                    doseUnavailableCount++;
-                }
-            } else {
-                Cell marker = row.getCell(group.treatmentColumn);
-                String existingMarker = readText(marker);
-                String lowerMarker = existingMarker.toLowerCase();
-                boolean treatmentWasRecorded = !existingMarker.isEmpty()
-                        && !lowerMarker.startsWith("skip")
-                        && !lowerMarker.startsWith("no");
-                if (!treatmentWasRecorded) {
-                    setText(row, group.treatmentColumn, cat.treatmentMarker);
-                    if (cat.dose != null) {
-                        setDecimal(workbook, row, recommendedDoseColumn, cat.dose);
-                    } else if (cat.doseUnavailable) {
-                        doseUnavailableCount++;
-                    }
-                    if (cat.dose != null) {
-                        incrementDoseCount(doseCounts, cat.dose);
-                    }
-                }
+            }
+            if (cat.dose != null) {
+                setDecimal(workbook, row, recommendedDoseColumn, cat.dose);
+                incrementDoseCount(cat.usesAlternateProduct ? alternateDoseCounts : doseCounts,
+                        cat.dose);
+            } else if (cat.doseUnavailable) {
+                doseUnavailableCount++;
             }
             if (notesColumn >= 0 && !cat.allergyBanner.isEmpty()) {
                 appendNote(row, notesColumn, cat.allergyBanner);
@@ -1182,7 +1188,7 @@ public final class WeighDayWorkflow {
                 Math.max(FIRST_DATA_ROW - 1, lastRosterRow),
                 0,
                 header.getLastCellNum() - 1));
-        return new SheetStats(doseCounts, doseUnavailableCount);
+        return new SheetStats(doseCounts, alternateDoseCounts, doseUnavailableCount);
     }
 
     private static void clearRowContents(Row row) {
@@ -1244,11 +1250,19 @@ public final class WeighDayWorkflow {
         for (Map.Entry<String, Integer> e : purpleStats.doseCounts.entrySet()) {
             totalDoseCounts.merge(e.getKey(), e.getValue(), Integer::sum);
         }
+        Map<String, Integer> totalAlternateDoseCounts = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : blueStats.alternateDoseCounts.entrySet()) {
+            totalAlternateDoseCounts.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
+        for (Map.Entry<String, Integer> e : purpleStats.alternateDoseCounts.entrySet()) {
+            totalAlternateDoseCounts.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
         int totalUnavailable = blueStats.doseUnavailableCount + purpleStats.doseUnavailableCount;
 
         String doseSentence = buildDoseSummarySentence(
-                runPlan.product, totalDoseCounts, purpleStats.doseCounts, totalUnavailable);
-        String dateText = runPlan.weighDay.format(DISPLAY_DATE_FORMAT);
+                runPlan.product, totalDoseCounts, purpleStats.doseCounts,
+                totalAlternateDoseCounts, purpleStats.alternateDoseCounts, totalUnavailable);
+        String dateText = LocalDate.now().format(DISPLAY_DATE_FORMAT);
 
         writeDosageGuideRow(blueSheet);
         writeDosageGuideRow(purpleSheet);
@@ -1275,8 +1289,29 @@ public final class WeighDayWorkflow {
             FleaProduct product,
             Map<String, Integer> totalDoseCounts,
             Map<String, Integer> purpleDoseCounts,
+            Map<String, Integer> totalAlternateDoseCounts,
+            Map<String, Integer> purpleAlternateDoseCounts,
             int totalUnavailable) {
         StringBuilder sb = new StringBuilder();
+        appendProductDoseCounts(sb, "Total", product, totalDoseCounts, purpleDoseCounts);
+        boolean hasAlternateDoses = totalAlternateDoseCounts.values().stream().anyMatch(v -> v > 0);
+        if (hasAlternateDoses) {
+            sb.append(' ');
+            appendProductDoseCounts(sb, "Alternate", product.alternating(),
+                    totalAlternateDoseCounts, purpleAlternateDoseCounts);
+        }
+        if (totalUnavailable > 0) {
+            sb.append(" Dose unavailable: ").append(totalUnavailable).append(".");
+        }
+        return sb.toString();
+    }
+
+    private static void appendProductDoseCounts(
+            StringBuilder sb,
+            String prefix,
+            FleaProduct product,
+            Map<String, Integer> totalDoseCounts,
+            Map<String, Integer> purpleDoseCounts) {
         if (product == FleaProduct.ADVANTAGE) {
             int t023 = totalDoseCounts.getOrDefault("0.23", 0);
             int t04 = totalDoseCounts.getOrDefault("0.4", 0);
@@ -1284,7 +1319,7 @@ public final class WeighDayWorkflow {
             int p023 = purpleDoseCounts.getOrDefault("0.23", 0);
             int p04 = purpleDoseCounts.getOrDefault("0.4", 0);
             int p08 = purpleDoseCounts.getOrDefault("0.8", 0);
-            sb.append("Total Advantage II doses needed: ")
+            sb.append(prefix).append(" Advantage II doses needed: ")
                     .append(t023).append(" doses at 0.23mL, ")
                     .append(t04).append(" doses at 0.4mL, and ")
                     .append(t08).append(" doses at 0.8mL ")
@@ -1297,17 +1332,13 @@ public final class WeighDayWorkflow {
             int t05 = totalDoseCounts.getOrDefault("0.5", 0);
             int p025 = purpleDoseCounts.getOrDefault("0.25", 0);
             int p05 = purpleDoseCounts.getOrDefault("0.5", 0);
-            sb.append("Total Frontline doses needed: ")
+            sb.append(prefix).append(" Frontline doses needed: ")
                     .append(t025).append(" doses at 0.25mL and ")
                     .append(t05).append(" doses at 0.5mL ")
                     .append("(Purple team needs ")
                     .append(p025).append(" of 0.25mL, ")
                     .append(p05).append(" of 0.5mL).");
         }
-        if (totalUnavailable > 0) {
-            sb.append(" Dose unavailable: ").append(totalUnavailable).append(".");
-        }
-        return sb.toString();
     }
 
     private static void writeBlueGreenSummaryRow(
@@ -1417,10 +1448,15 @@ public final class WeighDayWorkflow {
 
     private static final class SheetStats {
         private final Map<String, Integer> doseCounts;
+        private final Map<String, Integer> alternateDoseCounts;
         private final int doseUnavailableCount;
 
-        private SheetStats(Map<String, Integer> doseCounts, int doseUnavailableCount) {
+        private SheetStats(
+                Map<String, Integer> doseCounts,
+                Map<String, Integer> alternateDoseCounts,
+                int doseUnavailableCount) {
             this.doseCounts = doseCounts;
+            this.alternateDoseCounts = alternateDoseCounts;
             this.doseUnavailableCount = doseUnavailableCount;
         }
     }
@@ -1522,6 +1558,229 @@ public final class WeighDayWorkflow {
         }
     }
 
+    private static void updateWeightTrendingSheet(
+            Workbook workbook,
+            Sheet blueSheet,
+            Sheet purpleSheet,
+            List<CatRecord> blueCats,
+            List<CatRecord> purpleCats,
+            RunPlan runPlan) {
+        Sheet trending = workbook.getSheet(REPORT_SHEET);
+        if (trending == null) {
+            return;
+        }
+        Row header = trending.getRow(TRENDING_HEADER_ROW);
+        if (header == null) {
+            return;
+        }
+
+        int locationCol = findHeaderColumn(header, "Location");
+        int nameCol = findHeaderColumn(header, "Cat Name");
+        int codeCol = findHeaderColumn(header, "Code");
+        int chipCol = findHeaderColumn(header, "Chip #");
+        int notesCol = findHeaderColumn(header, "Notes");
+
+        String currentWeightHeader = runPlan.weighDay.format(HEADER_DATE_FORMAT) + " Weight";
+        int currentWeightCol = findOptionalHeaderColumn(header, currentWeightHeader);
+        if (currentWeightCol < 0) {
+            int insertAt = notesCol;
+            shiftColumnsRightFromRow(trending, TRENDING_HEADER_ROW, insertAt, 1);
+            notesCol += 1;
+            CellStyle headerStyle = header.getCell(Math.max(0, insertAt - 1)).getCellStyle();
+            createHeaderCell(header, insertAt, currentWeightHeader, headerStyle);
+            currentWeightCol = insertAt;
+            addWeightChangeYellowFormatting(trending, currentWeightCol - 1, currentWeightCol);
+        }
+
+        // Keep only the last 3 weight columns visible
+        List<Integer> weightCols = new ArrayList<>();
+        for (int c = 0; c < header.getLastCellNum(); c++) {
+            if (parseWeightHeader(readText(header.getCell(c))) != null) {
+                weightCols.add(c);
+            }
+        }
+        int hideBefore = Math.max(0, weightCols.size() - 3);
+        for (int i = 0; i < weightCols.size(); i++) {
+            trending.setColumnHidden(weightCols.get(i), i < hideBefore);
+        }
+
+        // Expand row 0 banner merge to Notes column
+        for (int i = trending.getNumMergedRegions() - 1; i >= 0; i--) {
+            CellRangeAddress mr = trending.getMergedRegion(i);
+            if (mr.getFirstRow() == 0 && mr.getLastRow() == 0 && mr.getFirstColumn() == 0) {
+                trending.removeMergedRegion(i);
+                trending.addMergedRegion(new CellRangeAddress(0, 0, 0, notesCol));
+            }
+        }
+
+        Map<String, Integer> blueRowByCode = mapRowIndexByCode(blueSheet);
+        Map<String, Integer> purpleRowByCode = mapRowIndexByCode(purpleSheet);
+        Map<String, Integer> blueWeightCols = mapWeightColsByHeader(blueSheet);
+        Map<String, Integer> purpleWeightCols = mapWeightColsByHeader(purpleSheet);
+        int blueNotesCol = findOptionalHeaderColumn(blueSheet.getRow(FIRST_DATA_ROW - 1), "Notes");
+        int purpleNotesCol = findOptionalHeaderColumn(purpleSheet.getRow(FIRST_DATA_ROW - 1), "Notes");
+
+        // Clear existing data rows
+        for (int r = TRENDING_FIRST_DATA_ROW; r <= trending.getLastRowNum(); r++) {
+            Row existing = trending.getRow(r);
+            if (existing != null) {
+                clearRowContents(existing);
+            }
+        }
+
+        List<CatRecord> allCats = new ArrayList<>(blueCats.size() + purpleCats.size());
+        allCats.addAll(blueCats);
+        allCats.addAll(purpleCats);
+
+        Map<Character, Font> locationFonts = createLocationFonts(workbook);
+        Map<String, CellStyle> locationStyles = new LinkedHashMap<>();
+        int rowIndex = TRENDING_FIRST_DATA_ROW;
+        for (CatRecord cat : allCats) {
+            Row row = trending.getRow(rowIndex);
+            if (row == null) {
+                row = trending.createRow(rowIndex);
+                copyRowStyles(trending.getRow(TRENDING_FIRST_DATA_ROW), row, header.getLastCellNum());
+            }
+            setText(row, locationCol, cat.location);
+            setLocationFont(workbook, row.getCell(locationCol), cat.location,
+                    locationFonts, locationStyles);
+            setText(row, nameCol, cat.name);
+            setText(row, codeCol, cat.code);
+            setText(row, chipCol, cat.chip);
+
+            boolean isPurple = purpleRowByCode.containsKey(cat.code);
+            String sourceSheetName = isPurple ? PURPLE_ROSTER_SHEET : BLUE_ROSTER_SHEET;
+            Sheet sourceSheet = isPurple ? purpleSheet : blueSheet;
+            Integer sourceRowIdx = isPurple
+                    ? purpleRowByCode.get(cat.code)
+                    : blueRowByCode.get(cat.code);
+            Map<String, Integer> sourceWeightCols = isPurple ? purpleWeightCols : blueWeightCols;
+            int sourceNotesCol = isPurple ? purpleNotesCol : blueNotesCol;
+
+            if (sourceRowIdx != null) {
+                int excelRow = sourceRowIdx + 1;
+                for (int wCol : weightCols) {
+                    String wHeader = readText(header.getCell(wCol));
+                    Integer srcCol = sourceWeightCols.get(wHeader);
+                    if (srcCol != null) {
+                        String colLetter = CellReference.convertNumToColString(srcCol);
+                        String ref = "'" + sourceSheetName + "'!" + colLetter + excelRow;
+                        Cell cell = row.getCell(wCol);
+                        if (cell == null) {
+                            cell = row.createCell(wCol);
+                        }
+                        cell.setCellFormula("IF(" + ref + "=\"\",\"\"," + ref + ")");
+                    }
+                }
+                if (sourceNotesCol >= 0) {
+                    Row srcRow = sourceSheet.getRow(sourceRowIdx);
+                    String noteText = srcRow == null ? "" : readText(srcRow.getCell(sourceNotesCol));
+                    if (!noteText.isEmpty()) {
+                        setText(row, notesCol, noteText);
+                    }
+                }
+            }
+            rowIndex++;
+        }
+
+        int lastRow = Math.max(TRENDING_HEADER_ROW, rowIndex - 1);
+        trending.setAutoFilter(new CellRangeAddress(
+                TRENDING_HEADER_ROW, lastRow, 0, notesCol));
+    }
+
+    private static void shiftColumnsRightFromRow(
+            Sheet sheet, int startRow, int startColumn, int shiftBy) {
+        if (shiftBy <= 0) {
+            return;
+        }
+        Row header = sheet.getRow(startRow);
+        int lastCol = header == null ? 0 : Math.max(0, header.getLastCellNum() - 1);
+        for (int r = startRow; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            int rowLast = Math.max(lastCol, row.getLastCellNum() - 1);
+            for (int c = rowLast; c >= startColumn; c--) {
+                Cell src = row.getCell(c);
+                Cell dest = row.getCell(c + shiftBy);
+                if (src == null) {
+                    if (dest != null) {
+                        row.removeCell(dest);
+                    }
+                } else {
+                    if (dest == null) {
+                        dest = row.createCell(c + shiftBy);
+                    }
+                    copyShiftedCell(src, dest);
+                }
+            }
+            for (int c = startColumn; c < startColumn + shiftBy; c++) {
+                Cell cleared = row.getCell(c);
+                if (cleared != null) {
+                    row.removeCell(cleared);
+                }
+            }
+        }
+        for (int c = lastCol; c >= startColumn; c--) {
+            sheet.setColumnWidth(c + shiftBy, sheet.getColumnWidth(c));
+        }
+    }
+
+    private static void addWeightChangeYellowFormatting(Sheet sheet, int prevCol, int currCol) {
+        if (prevCol < 0 || currCol <= prevCol) {
+            return;
+        }
+        String prevLetter = CellReference.convertNumToColString(prevCol);
+        String currLetter = CellReference.convertNumToColString(currCol);
+        String formula = "AND(ISNUMBER(" + prevLetter + "3),ISNUMBER(" + currLetter + "3),"
+                + prevLetter + "3>0,ABS(" + currLetter + "3-" + prevLetter + "3)/"
+                + prevLetter + "3>=0.05)";
+        SheetConditionalFormatting scf = sheet.getSheetConditionalFormatting();
+        ConditionalFormattingRule rule = scf.createConditionalFormattingRule(formula);
+        PatternFormatting fill = rule.createPatternFormatting();
+        fill.setFillBackgroundColor(IndexedColors.YELLOW.getIndex());
+        fill.setFillPattern(PatternFormatting.SOLID_FOREGROUND);
+        CellRangeAddress[] ranges = { new CellRangeAddress(TRENDING_FIRST_DATA_ROW, 1000, currCol, currCol) };
+        scf.addConditionalFormatting(ranges, rule);
+    }
+
+    private static Map<String, Integer> mapRowIndexByCode(Sheet sheet) {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        Row header = sheet.getRow(FIRST_DATA_ROW - 1);
+        if (header == null) {
+            return map;
+        }
+        int codeCol = findHeaderColumn(header, "Code");
+        DataFormatter fmt = new DataFormatter();
+        for (int r = FIRST_DATA_ROW; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            String code = fmt.formatCellValue(row.getCell(codeCol)).trim();
+            if (!code.isEmpty()) {
+                map.put(code, r);
+            }
+        }
+        return map;
+    }
+
+    private static Map<String, Integer> mapWeightColsByHeader(Sheet sheet) {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        Row header = sheet.getRow(FIRST_DATA_ROW - 1);
+        if (header == null) {
+            return map;
+        }
+        for (int c = 0; c < header.getLastCellNum(); c++) {
+            String text = readText(header.getCell(c));
+            if (parseWeightHeader(text) != null) {
+                map.put(text, c);
+            }
+        }
+        return map;
+    }
+
     private static void shiftColumnsRight(Sheet sheet, int startColumn, int shiftBy) {
         if (shiftBy <= 0) {
             return;
@@ -1598,13 +1857,14 @@ public final class WeighDayWorkflow {
         String colLetter = CellReference.convertNumToColString(treatmentCol);
         String formula = "=OR(ISNUMBER(" + colLetter + "5),"
                 + "LEFT(LOWER(" + colLetter + "5),4)=\"skip\","
-                + "LEFT(LOWER(" + colLetter + "5),2)=\"no\")";
+                + "LEFT(LOWER(" + colLetter + "5),2)=\"no\","
+                + "LEFT(LOWER(" + colLetter + "5),4)=\"give\")";
         DataValidationConstraint treatConstraint = helper.createCustomConstraint(formula);
         DataValidation treatDv = helper.createValidation(
                 treatConstraint, new CellRangeAddressList(FIRST_DATA_ROW, 1000, treatmentCol, treatmentCol));
         treatDv.setShowErrorBox(true);
         treatDv.createErrorBox("Invalid Entry",
-                "Enter a dosage number (e.g., 0.4), or a Skip / No note.");
+                "Enter a dosage number (e.g., 0.4), or a Skip / No / Give note.");
         sheet.addValidationData(treatDv);
     }
 
@@ -1972,6 +2232,7 @@ public final class WeighDayWorkflow {
         private String allergyBanner = "";
         private String treatmentMarker = "";
         private BigDecimal dose;
+        private boolean usesAlternateProduct;
         private boolean doseUnavailable;
 
         private CatRecord(String location, String name, String code, String chip) {
