@@ -44,12 +44,7 @@ public final class ColonyWorkflow {
     }
 
     public static Sheet findAddColonySheet(Workbook workbook) {
-        Sheet sheet = workbook.getSheet(SHEET_NAME);
-        if (sheet == null) {
-            return null;
-        }
-        validateAddColonyHeaders(sheet);
-        return sheet;
+        return workbook.getSheet(SHEET_NAME);
     }
 
     public static Sheet requireAddColonySheet(Workbook workbook) {
@@ -70,11 +65,13 @@ public final class ColonyWorkflow {
     }
 
     public static boolean hasData(Sheet sheet, int rowIndex) {
-        return !value(sheet, rowIndex, "Release Area").trim().isEmpty();
+        int areaColumn = findColumnIndexByHeader(sheet, "Release Area");
+        return areaColumn >= 0 && !getCellValueAsString(getCell(sheet, rowIndex, areaColumn)).trim().isEmpty();
     }
 
     public static boolean hasWorkflowNote(Sheet sheet, int rowIndex) {
-        return !value(sheet, rowIndex, "Workflow Notes").trim().isEmpty();
+        int notesColumn = findColumnIndexByHeader(sheet, "Workflow Notes");
+        return notesColumn >= 0 && !getCellValueAsString(getCell(sheet, rowIndex, notesColumn)).trim().isEmpty();
     }
 
     public static void addColony(
@@ -382,6 +379,18 @@ public final class ColonyWorkflow {
                 cell.setCellValue(actualName);
             }
         }
+    }
+
+    private static int findColumnIndexByHeader(Sheet sheet, String header) {
+        Row headerRow = sheet.getRow(0);
+        if (headerRow != null) {
+            for (Cell cell : headerRow) {
+                if (header.equalsIgnoreCase(getCellValueAsString(cell).trim())) {
+                    return cell.getColumnIndex();
+                }
+            }
+        }
+        return -1;
     }
 
     private static String value(Sheet sheet, int rowIndex, String header) {
