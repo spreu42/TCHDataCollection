@@ -53,8 +53,12 @@ public final class AddPersonSheetHelper {
     private AddPersonSheetHelper() {
     }
 
+    public static Sheet findSheet(Workbook workbook) {
+        return workbook.getSheet(SHEET_NAME);
+    }
+
     public static Sheet requireSheet(Workbook workbook) {
-        Sheet sheet = workbook.getSheet(SHEET_NAME);
+        Sheet sheet = findSheet(workbook);
         if (sheet == null) {
             throw new IllegalStateException("The workbook is missing its " + SHEET_NAME + " sheet.");
         }

@@ -30,6 +30,81 @@ public final class DateHelper {
     private DateHelper() {
     }
 
+    /**
+     * Age in Year/Month/Day format used by the TNR workflow's Birthday dropdowns.
+     */
+    public record TnrAge(int years, int months, int days) {
+        public LocalDate toApproximateBirthDate(LocalDate referenceDate) {
+            if (referenceDate == null) {
+                throw new IllegalArgumentException("A reference date is required.");
+            }
+            return referenceDate.minusYears(years).minusMonths(months).minusDays(days);
+        }
+    }
+
+    public static TnrAge parseTnrBirthday(Cell cell, String sourceDescription) {
+        if (cell == null) {
+            return null;
+        }
+        if (isDateCell(cell)) {
+            throw new IllegalArgumentException(
+                    sourceDescription + " must be in Year/Month/Day format (e.g. 1/6/0), not a date.");
+        }
+        String raw = WorkflowSupport.getCellValueAsString(cell).trim();
+        if (raw.isEmpty()) {
+            return null;
+        }
+        String[] parts = raw.split("/", -1);
+        if (parts.length != 3) {
+            throw new IllegalArgumentException(
+                    "Invalid " + sourceDescription + " '" + raw
+                            + "'. Expected Year/Month/Day format (e.g. 1/6/0).");
+        }
+        int years = parseTnrAgePart(parts[0], "year", 0, 100, raw, sourceDescription);
+        int months = parseTnrAgePart(parts[1], "month", 0, 12, raw, sourceDescription);
+        int days = parseTnrAgePart(parts[2], "day", 0, 31, raw, sourceDescription);
+        return new TnrAge(years, months, days);
+    }
+
+    private static int parseTnrAgePart(
+            String part,
+            String unitName,
+            int min,
+            int max,
+            String fullValue,
+            String sourceDescription) {
+        String trimmed = part.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Invalid " + sourceDescription + " '" + fullValue
+                            + "'. Expected Year/Month/Day format (year 0-100, month 0-12, day 0-31).");
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(trimmed);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    "Invalid " + unitName + " '" + trimmed + "' in " + sourceDescription
+                            + " '" + fullValue + "'. Expected an integer between " + min + " and " + max + ".",
+                    e);
+        }
+        if (parsed < min || parsed > max) {
+            throw new IllegalArgumentException(
+                    "Invalid " + unitName + " " + parsed + " in " + sourceDescription
+                            + " '" + fullValue + "'. Must be between " + min + " and " + max + ".");
+        }
+        return parsed;
+    }
+
+    public static void selectTnrBirthday(WebDriver driver, TnrAge age) {
+        if (age == null) {
+            return;
+        }
+        FormHelper.selectByValue(driver, "year", Integer.toString(age.years()));
+        FormHelper.selectByValue(driver, "month", Integer.toString(age.months()));
+        FormHelper.selectByValue(driver, "day", Integer.toString(age.days()));
+    }
+
     public static LocalDate getCellValueAsDate(Cell dateCell) {
         if (!isDateCell(dateCell)) {
             return null;

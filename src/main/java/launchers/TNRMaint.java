@@ -57,8 +57,8 @@ public class TNRMaint {
             Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
             Sheet procedureSheet = workbook.getSheet("Medical Procedure");
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
-            Sheet addPersonSheet = AddPersonSheetHelper.requireSheet(workbook);
-            Sheet colonySheet = ColonyWorkflow.requireAddColonySheet(workbook);
+            Sheet addPersonSheet = AddPersonSheetHelper.findSheet(workbook);
+            Sheet colonySheet = ColonyWorkflow.findAddColonySheet(workbook);
             Sheet releaseSheet = ReleaseWorkflow.requireReleaseInfoSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
@@ -77,27 +77,31 @@ public class TNRMaint {
                 Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
                         driver, "https://ishelter.ishelters.com/as/");
 
-                SpreadsheetRowHelper.processRows(
-                        addPersonSheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
-                        rowIndex -> AddPersonWorkflow.addPerson(
-                                driver, addPersonSheet, rowIndex, true),
-                        () -> AddPersonWorkflow.recoverToPeoplePage(
-                                driver, "https://ishelter.ishelters.com"));
-                AddPersonWorkflow.returnToAnimalSection(driver);
+                if (addPersonSheet != null) {
+                    SpreadsheetRowHelper.processRows(
+                            addPersonSheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
+                            rowIndex -> AddPersonWorkflow.addPerson(
+                                    driver, addPersonSheet, rowIndex, true),
+                            () -> AddPersonWorkflow.recoverToPeoplePage(
+                                    driver, "https://ishelter.ishelters.com"));
+                    AddPersonWorkflow.returnToAnimalSection(driver);
+                }
 
-                SpreadsheetRowHelper.processRows(
-                        colonySheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> ColonyWorkflow.hasData(colonySheet, rowIndex),
-                        rowIndex -> ColonyWorkflow.addColony(
-                                driver, colonySheet, rowIndex, workbook, releaseSheet),
-                        rowFailureRecovery,
-                        rowIndex -> ColonyWorkflow.hasWorkflowNote(colonySheet, rowIndex));
-                AddPersonWorkflow.returnToAnimalSection(driver);
+                if (colonySheet != null) {
+                    SpreadsheetRowHelper.processRows(
+                            colonySheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> ColonyWorkflow.hasData(colonySheet, rowIndex),
+                            rowIndex -> ColonyWorkflow.addColony(
+                                    driver, colonySheet, rowIndex, workbook, releaseSheet),
+                            rowFailureRecovery,
+                            rowIndex -> ColonyWorkflow.hasWorkflowNote(colonySheet, rowIndex));
+                    AddPersonWorkflow.returnToAnimalSection(driver);
+                }
 
                 List<String> addedAnimalNames = new ArrayList<>();
                 Map<String, LocalDate> addedAnimalBirthDates = new LinkedHashMap<>();
@@ -119,8 +123,15 @@ public class TNRMaint {
                             String animalName = WorkflowSupport
                                     .getCellValueAsString(WorkflowSupport.getCell(newCatSheet, rowIndex, 0))
                                     .trim();
-                            LocalDate dateOfBirth = DateHelper.getCellValueAsDate(
-                                    WorkflowSupport.getCell(newCatSheet, rowIndex, 16));
+                            DateHelper.TnrAge tnrAge = DateHelper.parseTnrBirthday(
+                                    WorkflowSupport.getCell(
+                                            newCatSheet,
+                                            rowIndex,
+                                            WorkflowSupport.getColumnIndexByHeader(newCatSheet, "Birthday")),
+                                    "New Intake - Add row " + (rowIndex + 1) + " Birthday");
+                            LocalDate dateOfBirth = tnrAge == null
+                                    ? null
+                                    : tnrAge.toApproximateBirthDate(LocalDate.now());
                             String assignedName = NewAnimalWorkflow.addNewCat(
                                     driver,
                                     newCatSheet,

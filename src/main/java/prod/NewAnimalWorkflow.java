@@ -58,7 +58,12 @@ public final class NewAnimalWorkflow {
         String chipNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(13) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(13)) : "";
         String tagNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(14) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(14)) : "";
         String DOBest = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(15) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(15)) : "";
-        LocalDate DOB = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(16) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(16)) :null;
+        Cell dobCell = getNewAnimalCell(newCatSheet, rowIndex, 16, "Birthday", isTnrWorkflow);
+        DateHelper.TnrAge tnrAge = isTnrWorkflow
+                ? DateHelper.parseTnrBirthday(
+                        dobCell, "New Intake - Add row " + (rowIndex + 1) + " Birthday")
+                : null;
+        LocalDate DOB = isTnrWorkflow ? null : DateHelper.getCellValueAsDate(dobCell);
         LocalDate altered = DateHelper.getCellValueAsDate(getNewAnimalCell(
                 newCatSheet, rowIndex, 17, "Spayed/Neutered Date", isTnrWorkflow));
         String genComments = getNewAnimalField(
@@ -146,7 +151,9 @@ public final class NewAnimalWorkflow {
             driver.findElement(By.name("mn")).sendKeys(chipNumber);
             driver.findElement(By.name("tn")).sendKeys(tagNumber);
             
-            if (DOB != null) {
+            if (isTnrWorkflow) {
+                DateHelper.selectTnrBirthday(driver, tnrAge);
+            } else if (DOB != null) {
                 WebElement dobField = driver.findElement(By.name("bd"));
                 DateHelper.selectDateFromPicker(driver, dobField, DOB);
             }

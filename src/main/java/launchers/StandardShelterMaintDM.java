@@ -55,7 +55,7 @@ public class StandardShelterMaintDM {
             Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
             Sheet procedureSheet = workbook.getSheet("Medical Procedure");
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
-            Sheet addPersonSheet = AddPersonSheetHelper.requireSheet(workbook);
+            Sheet addPersonSheet = AddPersonSheetHelper.findSheet(workbook);
             Sheet updatesSheet = UpdatesSheetHelper.requireUpdatesSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
@@ -75,15 +75,17 @@ public class StandardShelterMaintDM {
                 Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
                         driver, "https://ishelter.demoshelters.com/as/");
 
-                SpreadsheetRowHelper.processRows(
-                        addPersonSheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
-                        rowIndex -> AddPersonWorkflow.addPerson(driver, addPersonSheet, rowIndex),
-                        () -> AddPersonWorkflow.recoverToPeoplePage(
-                                driver, "https://ishelter.demoshelters.com"));
-                AddPersonWorkflow.returnToAnimalSection(driver);
+                if (addPersonSheet != null) {
+                    SpreadsheetRowHelper.processRows(
+                            addPersonSheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
+                            rowIndex -> AddPersonWorkflow.addPerson(driver, addPersonSheet, rowIndex),
+                            () -> AddPersonWorkflow.recoverToPeoplePage(
+                                    driver, "https://ishelter.demoshelters.com"));
+                    AddPersonWorkflow.returnToAnimalSection(driver);
+                }
 
                 List<String> addedAnimalNames = new ArrayList<>();
                 Map<String, LocalDate> addedAnimalBirthDates = new LinkedHashMap<>();

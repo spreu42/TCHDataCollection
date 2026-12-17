@@ -60,7 +60,7 @@ public class StandardShelterMaint {
             Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
             Sheet procedureSheet = workbook.getSheet("Medical Procedure");
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
-            Sheet addPersonSheet = AddPersonSheetHelper.requireSheet(workbook);
+            Sheet addPersonSheet = AddPersonSheetHelper.findSheet(workbook);
             Sheet updatesSheet = UpdatesSheetHelper.requireUpdatesSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
@@ -79,16 +79,18 @@ public class StandardShelterMaint {
                 Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
                         driver, "https://ishelter.ishelters.com/as/");
 
-                System.out.println("[Debug] Phase 1: Add New Person");
-                SpreadsheetRowHelper.processRows(
-                        addPersonSheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
-                        rowIndex -> AddPersonWorkflow.addPerson(driver, addPersonSheet, rowIndex),
-                        () -> AddPersonWorkflow.recoverToPeoplePage(
-                                driver, "https://ishelter.ishelters.com"));
-                AddPersonWorkflow.returnToAnimalSection(driver);
+                if (addPersonSheet != null) {
+                    System.out.println("[Debug] Phase 1: Add New Person");
+                    SpreadsheetRowHelper.processRows(
+                            addPersonSheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
+                            rowIndex -> AddPersonWorkflow.addPerson(driver, addPersonSheet, rowIndex),
+                            () -> AddPersonWorkflow.recoverToPeoplePage(
+                                    driver, "https://ishelter.ishelters.com"));
+                    AddPersonWorkflow.returnToAnimalSection(driver);
+                }
 
                 List<String> addedAnimalNames = new ArrayList<>();
                 Map<String, LocalDate> addedAnimalBirthDates = new LinkedHashMap<>();

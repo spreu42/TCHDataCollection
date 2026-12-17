@@ -27,6 +27,15 @@ import static helpers.WorkflowSupport.*;
 public final class NewAnimalWorkflowDM {
     public static String addNewCat(
             WebDriver driver, Sheet newCatSheet, int rowIndex, boolean isInitialAnimal) {
+        return addNewCat(driver, newCatSheet, rowIndex, isInitialAnimal, false);
+    }
+
+    public static String addNewCat(
+            WebDriver driver,
+            Sheet newCatSheet,
+            int rowIndex,
+            boolean isInitialAnimal,
+            boolean isTnrWorkflow) {
         // Implementation for adding a new cat based on the data in newCatSheet
         
         //Gather all filled fields for a new cat
@@ -46,7 +55,15 @@ public final class NewAnimalWorkflowDM {
         String chipNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(13) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(13)) : "";
         String tagNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(14) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(14)) : "";
         String DOBest = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(15) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(15)) : "";
-        LocalDate DOB = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(16) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(16)) :null;
+        Cell dobCell = getCell(
+                newCatSheet,
+                rowIndex,
+                isTnrWorkflow ? getColumnIndexByHeader(newCatSheet, "Birthday") : 16);
+        DateHelper.TnrAge tnrAge = isTnrWorkflow
+                ? DateHelper.parseTnrBirthday(
+                        dobCell, "New Intake - Add row " + (rowIndex + 1) + " Birthday")
+                : null;
+        LocalDate DOB = isTnrWorkflow ? null : DateHelper.getCellValueAsDate(dobCell);
         LocalDate altered = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(17) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(17)) : null;
         String genComments = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(18) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(18)) : "";
         String hidCommments = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(19) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(19)) : "";
@@ -109,7 +126,9 @@ public final class NewAnimalWorkflowDM {
             driver.findElement(By.name("mn")).sendKeys(chipNumber);
             driver.findElement(By.name("tn")).sendKeys(tagNumber);
             
-            if (DOB != null) {
+            if (isTnrWorkflow) {
+                DateHelper.selectTnrBirthday(driver, tnrAge);
+            } else if (DOB != null) {
                 WebElement dobField = driver.findElement(By.name("bd"));
                 DateHelper.selectDateFromPicker(driver, dobField, DOB);
             }

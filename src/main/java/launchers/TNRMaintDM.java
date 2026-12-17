@@ -50,8 +50,8 @@ public class TNRMaintDM {
             Sheet medCheckSheet = workbook.getSheet("Medical Check-Up");
             Sheet procedureSheet = workbook.getSheet("Medical Procedure");
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
-            Sheet addPersonSheet = AddPersonSheetHelper.requireSheet(workbook);
-            Sheet colonySheet = ColonyWorkflow.requireAddColonySheet(workbook);
+            Sheet addPersonSheet = AddPersonSheetHelper.findSheet(workbook);
+            Sheet colonySheet = ColonyWorkflow.findAddColonySheet(workbook);
             Sheet releaseSheet = ReleaseWorkflow.requireReleaseInfoSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
@@ -70,27 +70,31 @@ public class TNRMaintDM {
                 Runnable rowFailureRecovery = () -> WorkflowSupport.recoverAfterWorkflowFailure(
                         driver, "https://ishelter.demoshelters.com/as/");
 
-                SpreadsheetRowHelper.processRows(
-                        addPersonSheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
-                        rowIndex -> AddPersonWorkflow.addPerson(
-                                driver, addPersonSheet, rowIndex, true),
-                        () -> AddPersonWorkflow.recoverToPeoplePage(
-                                driver, "https://ishelter.demoshelters.com"));
-                AddPersonWorkflow.returnToAnimalSection(driver);
+                if (addPersonSheet != null) {
+                    SpreadsheetRowHelper.processRows(
+                            addPersonSheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> AddPersonWorkflow.hasData(addPersonSheet, rowIndex),
+                            rowIndex -> AddPersonWorkflow.addPerson(
+                                    driver, addPersonSheet, rowIndex, true),
+                            () -> AddPersonWorkflow.recoverToPeoplePage(
+                                    driver, "https://ishelter.demoshelters.com"));
+                    AddPersonWorkflow.returnToAnimalSection(driver);
+                }
 
-                SpreadsheetRowHelper.processRows(
-                        colonySheet,
-                        workbook,
-                        workbookFile,
-                        rowIndex -> ColonyWorkflow.hasData(colonySheet, rowIndex),
-                        rowIndex -> ColonyWorkflow.addColony(
-                                driver, colonySheet, rowIndex, workbook, releaseSheet, false),
-                        rowFailureRecovery,
-                        rowIndex -> ColonyWorkflow.hasWorkflowNote(colonySheet, rowIndex));
-                AddPersonWorkflow.returnToAnimalSection(driver);
+                if (colonySheet != null) {
+                    SpreadsheetRowHelper.processRows(
+                            colonySheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> ColonyWorkflow.hasData(colonySheet, rowIndex),
+                            rowIndex -> ColonyWorkflow.addColony(
+                                    driver, colonySheet, rowIndex, workbook, releaseSheet, false),
+                            rowFailureRecovery,
+                            rowIndex -> ColonyWorkflow.hasWorkflowNote(colonySheet, rowIndex));
+                    AddPersonWorkflow.returnToAnimalSection(driver);
+                }
 
                 List<String> addedAnimalNames = new ArrayList<>();
                 Map<String, String> requestedToAssignedNames = new LinkedHashMap<>();
@@ -115,7 +119,8 @@ public class TNRMaintDM {
                                     driver,
                                     newCatSheet,
                                     rowIndex,
-                                    remainingNewAnimalRows[0] == totalNewAnimalRows);
+                                    remainingNewAnimalRows[0] == totalNewAnimalRows,
+                                    true);
                             requestedToAssignedNames.put(animalName, assignedName);
                             addedAnimalNames.add(assignedName);
                             remainingNewAnimalRows[0]--;

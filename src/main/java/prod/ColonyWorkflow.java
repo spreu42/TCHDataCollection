@@ -43,17 +43,30 @@ public final class ColonyWorkflow {
     private ColonyWorkflow() {
     }
 
+    public static Sheet findAddColonySheet(Workbook workbook) {
+        Sheet sheet = workbook.getSheet(SHEET_NAME);
+        if (sheet == null) {
+            return null;
+        }
+        validateAddColonyHeaders(sheet);
+        return sheet;
+    }
+
     public static Sheet requireAddColonySheet(Workbook workbook) {
         Sheet sheet = workbook.getSheet(SHEET_NAME);
         if (sheet == null) {
             throw new IllegalStateException(
                     "The workbook is missing its " + SHEET_NAME + " sheet.");
         }
+        validateAddColonyHeaders(sheet);
+        return sheet;
+    }
+
+    private static void validateAddColonyHeaders(Sheet sheet) {
         getColumnIndexByHeader(sheet, "Release Area");
         getColumnIndexByHeader(sheet, "Address, Business and/or Caretaker Name");
         getColumnIndexByHeader(sheet, "Workflow Notes");
         getColumnIndexByHeader(sheet, "Verified New Colony");
-        return sheet;
     }
 
     public static boolean hasData(Sheet sheet, int rowIndex) {
