@@ -21,6 +21,11 @@ import static helpers.WorkflowSupport.*;
 
 public final class MedicalProcedureWorkflow {
     public static void addProcedure(WebDriver driver, Sheet procedureSheet, int rowIndex) {
+        addProcedure(driver, procedureSheet, rowIndex, false);
+    }
+
+    public static void addProcedure(
+            WebDriver driver, Sheet procedureSheet, int rowIndex, boolean isTnrWorkflow) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(procedureSheet, rowIndex, 0)).trim();
         String neededOrPerformed = getCellValueAsString(getCell(procedureSheet, rowIndex, 1)).trim();
@@ -45,7 +50,7 @@ public final class MedicalProcedureWorkflow {
                     "Medical Procedure!D" + spreadsheetRow + " must contain a procedure type.");
         }
 
-        openAnimalFromSearch(driver, catName, "Medical Procedure!A" + spreadsheetRow);
+        openAnimalFromSearch(driver, catName, "Medical Procedure!A" + spreadsheetRow, isTnrWorkflow);
         WebElement addRecordLink = openAnimalHistoryAddForm(
                 driver, catName, "Medical History", "med.php", "Add a Medical Procedure");
         WebElement neededRecordLink = "Performed".equalsIgnoreCase(neededOrPerformed)

@@ -58,12 +58,16 @@ public final class NewAnimalWorkflow {
         String chipNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(13) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(13)) : "";
         String tagNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(14) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(14)) : "";
         String DOBest = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(15) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(15)) : "";
-        Cell dobCell = getNewAnimalCell(newCatSheet, rowIndex, 16, "Birthday", isTnrWorkflow);
         DateHelper.TnrAge tnrAge = isTnrWorkflow
-                ? DateHelper.parseTnrBirthday(
-                        dobCell, "New Intake - Add row " + (rowIndex + 1) + " Birthday")
+                ? DateHelper.parseTnrAge(
+                        getNewAnimalCell(newCatSheet, rowIndex, 16, "Year", true),
+                        getNewAnimalCell(newCatSheet, rowIndex, 17, "Month", true),
+                        getNewAnimalCell(newCatSheet, rowIndex, 18, "Day", true),
+                        "New Intake - Add row " + (rowIndex + 1))
                 : null;
-        LocalDate DOB = isTnrWorkflow ? null : DateHelper.getCellValueAsDate(dobCell);
+        LocalDate DOB = isTnrWorkflow
+                ? null
+                : DateHelper.getCellValueAsDate(getCell(newCatSheet, rowIndex, 16));
         LocalDate altered = DateHelper.getCellValueAsDate(getNewAnimalCell(
                 newCatSheet, rowIndex, 17, "Spayed/Neutered Date", isTnrWorkflow));
         String genComments = getNewAnimalField(

@@ -32,12 +32,18 @@ public final class PrescriptionWorkflowDM {
         }
 
         public void addPrescription(WebDriver driver, Sheet prescriptionSheet, int rowIndex) {
+            addPrescription(driver, prescriptionSheet, rowIndex, false);
+        }
+
+        public void addPrescription(
+                WebDriver driver, Sheet prescriptionSheet, int rowIndex, boolean isTnrWorkflow) {
             String catName = getCellValueAsString(getCell(prescriptionSheet, rowIndex, 0)).trim();
             if (currentAnimalName == null || !currentAnimalName.equalsIgnoreCase(catName)) {
                 String animalKey = catName.toLowerCase(Locale.ROOT);
                 String animalProfileUrl = animalProfileUrls.get(animalKey);
                 if (animalProfileUrl == null) {
-                    openAnimalFromSearch(driver, catName, "Prescriptions!A" + (rowIndex + 1));
+                    openAnimalFromSearch(
+                            driver, catName, "Prescriptions!A" + (rowIndex + 1), isTnrWorkflow);
                     animalProfileUrl = driver.getCurrentUrl();
                     animalProfileUrls.put(animalKey, animalProfileUrl);
                 } else {

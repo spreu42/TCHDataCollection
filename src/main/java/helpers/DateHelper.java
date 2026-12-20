@@ -42,56 +42,56 @@ public final class DateHelper {
         }
     }
 
-    public static TnrAge parseTnrBirthday(Cell cell, String sourceDescription) {
-        if (cell == null) {
+    public static TnrAge parseTnrAge(
+            Cell yearCell, Cell monthCell, Cell dayCell, String sourceDescription) {
+        String yearRaw = readTnrAgeCell(yearCell, "Year", sourceDescription);
+        String monthRaw = readTnrAgeCell(monthCell, "Month", sourceDescription);
+        String dayRaw = readTnrAgeCell(dayCell, "Day", sourceDescription);
+        if (yearRaw.isEmpty() && monthRaw.isEmpty() && dayRaw.isEmpty()) {
             return null;
         }
-        if (isDateCell(cell)) {
-            throw new IllegalArgumentException(
-                    sourceDescription + " must be in Year/Month/Day format (e.g. 1/6/0), not a date.");
-        }
-        String raw = WorkflowSupport.getCellValueAsString(cell).trim();
-        if (raw.isEmpty()) {
-            return null;
-        }
-        String[] parts = raw.split("/", -1);
-        if (parts.length != 3) {
-            throw new IllegalArgumentException(
-                    "Invalid " + sourceDescription + " '" + raw
-                            + "'. Expected Year/Month/Day format (e.g. 1/6/0).");
-        }
-        int years = parseTnrAgePart(parts[0], "year", 0, 100, raw, sourceDescription);
-        int months = parseTnrAgePart(parts[1], "month", 0, 12, raw, sourceDescription);
-        int days = parseTnrAgePart(parts[2], "day", 0, 31, raw, sourceDescription);
+        int years = yearRaw.isEmpty()
+                ? 0
+                : parseTnrAgePart(yearRaw, "Year", 0, 100, sourceDescription);
+        int months = monthRaw.isEmpty()
+                ? 0
+                : parseTnrAgePart(monthRaw, "Month", 0, 12, sourceDescription);
+        int days = dayRaw.isEmpty()
+                ? 0
+                : parseTnrAgePart(dayRaw, "Day", 0, 31, sourceDescription);
         return new TnrAge(years, months, days);
     }
 
+    private static String readTnrAgeCell(Cell cell, String unitName, String sourceDescription) {
+        if (cell == null) {
+            return "";
+        }
+        if (isDateCell(cell)) {
+            throw new IllegalArgumentException(
+                    sourceDescription + " " + unitName + " must be a whole number, not a date.");
+        }
+        return WorkflowSupport.getCellValueAsString(cell).trim();
+    }
+
     private static int parseTnrAgePart(
-            String part,
+            String rawValue,
             String unitName,
             int min,
             int max,
-            String fullValue,
             String sourceDescription) {
-        String trimmed = part.trim();
-        if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Invalid " + sourceDescription + " '" + fullValue
-                            + "'. Expected Year/Month/Day format (year 0-100, month 0-12, day 0-31).");
-        }
         int parsed;
         try {
-            parsed = Integer.parseInt(trimmed);
+            parsed = Integer.parseInt(rawValue);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(
-                    "Invalid " + unitName + " '" + trimmed + "' in " + sourceDescription
-                            + " '" + fullValue + "'. Expected an integer between " + min + " and " + max + ".",
+                    "Invalid " + unitName + " '" + rawValue + "' in " + sourceDescription
+                            + ". Expected an integer between " + min + " and " + max + ".",
                     e);
         }
         if (parsed < min || parsed > max) {
             throw new IllegalArgumentException(
                     "Invalid " + unitName + " " + parsed + " in " + sourceDescription
-                            + " '" + fullValue + "'. Must be between " + min + " and " + max + ".");
+                            + ". Must be between " + min + " and " + max + ".");
         }
         return parsed;
     }

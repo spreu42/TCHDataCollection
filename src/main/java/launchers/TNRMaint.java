@@ -123,12 +123,20 @@ public class TNRMaint {
                             String animalName = WorkflowSupport
                                     .getCellValueAsString(WorkflowSupport.getCell(newCatSheet, rowIndex, 0))
                                     .trim();
-                            DateHelper.TnrAge tnrAge = DateHelper.parseTnrBirthday(
+                            DateHelper.TnrAge tnrAge = DateHelper.parseTnrAge(
                                     WorkflowSupport.getCell(
                                             newCatSheet,
                                             rowIndex,
-                                            WorkflowSupport.getColumnIndexByHeader(newCatSheet, "Birthday")),
-                                    "New Intake - Add row " + (rowIndex + 1) + " Birthday");
+                                            WorkflowSupport.getColumnIndexByHeader(newCatSheet, "Year")),
+                                    WorkflowSupport.getCell(
+                                            newCatSheet,
+                                            rowIndex,
+                                            WorkflowSupport.getColumnIndexByHeader(newCatSheet, "Month")),
+                                    WorkflowSupport.getCell(
+                                            newCatSheet,
+                                            rowIndex,
+                                            WorkflowSupport.getColumnIndexByHeader(newCatSheet, "Day")),
+                                    "New Intake - Add row " + (rowIndex + 1));
                             LocalDate dateOfBirth = tnrAge == null
                                     ? null
                                     : tnrAge.toApproximateBirthDate(LocalDate.now());
@@ -206,7 +214,8 @@ public class TNRMaint {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 procedureSheet, "Medical Procedure", rowIndex),
-                        rowIndex -> MedicalProcedureWorkflow.addProcedure(driver, procedureSheet, rowIndex),
+                        rowIndex -> MedicalProcedureWorkflow.addProcedure(
+                                driver, procedureSheet, rowIndex, true),
                         rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         medCheckSheet,
@@ -214,7 +223,8 @@ public class TNRMaint {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 medCheckSheet, "Medical Check-Up", rowIndex),
-                        rowIndex -> MedicalCheckUpWorkflow.addMedCheck(driver, medCheckSheet, rowIndex),
+                        rowIndex -> MedicalCheckUpWorkflow.addMedCheck(
+                                driver, medCheckSheet, rowIndex, true),
                         rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         vaccSheet,
@@ -222,7 +232,8 @@ public class TNRMaint {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 vaccSheet, "Vaccinations", rowIndex),
-                        rowIndex -> VaccinationWorkflow.addVaccinations(driver, vaccSheet, rowIndex),
+                        rowIndex -> VaccinationWorkflow.addVaccinations(
+                                driver, vaccSheet, rowIndex, true),
                         rowFailureRecovery);
                 PrescriptionWorkflow.Context prescriptionContext = new PrescriptionWorkflow.Context();
                 SpreadsheetRowHelper.processRows(
@@ -230,7 +241,8 @@ public class TNRMaint {
                         workbook,
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasPrescriptionData(prescriptionSheet, rowIndex),
-                        rowIndex -> prescriptionContext.addPrescription(driver, prescriptionSheet, rowIndex),
+                        rowIndex -> prescriptionContext.addPrescription(
+                                driver, prescriptionSheet, rowIndex, true),
                         () -> {
                             prescriptionContext.resetAfterFailure();
                             rowFailureRecovery.run();

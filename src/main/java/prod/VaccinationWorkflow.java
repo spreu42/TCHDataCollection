@@ -22,6 +22,11 @@ import static helpers.WorkflowSupport.*;
 
 public final class VaccinationWorkflow {
     public static void addVaccinations(WebDriver driver, Sheet vaccSheet, int rowIndex) {
+        addVaccinations(driver, vaccSheet, rowIndex, false);
+    }
+
+    public static void addVaccinations(
+            WebDriver driver, Sheet vaccSheet, int rowIndex, boolean isTnrWorkflow) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(vaccSheet, rowIndex, 0)).trim();
         String neededOrGiven = getCellValueAsString(getCell(vaccSheet, rowIndex, 1)).trim();
@@ -48,7 +53,7 @@ public final class VaccinationWorkflow {
                             + vaccType + "'.");
         }
 
-        openAnimalFromSearch(driver, catName, "Vaccinations!A" + spreadsheetRow);
+        openAnimalFromSearch(driver, catName, "Vaccinations!A" + spreadsheetRow, isTnrWorkflow);
         WebElement addRecordLink = openAnimalHistoryAddForm(
                 driver, catName, "Vaccination History", "vaccine.php", "Add a Vaccination Record");
         WebElement neededRecordLink = "Given".equalsIgnoreCase(neededOrGiven)

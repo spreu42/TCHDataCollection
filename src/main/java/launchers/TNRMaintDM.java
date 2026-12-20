@@ -180,7 +180,8 @@ public class TNRMaintDM {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 procedureSheet, "Medical Procedure", rowIndex),
-                        rowIndex -> MedicalProcedureWorkflowDM.addProcedure(driver, procedureSheet, rowIndex),
+                        rowIndex -> MedicalProcedureWorkflowDM.addProcedure(
+                                driver, procedureSheet, rowIndex, true),
                         rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         medCheckSheet,
@@ -188,7 +189,8 @@ public class TNRMaintDM {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 medCheckSheet, "Medical Check-Up", rowIndex),
-                        rowIndex -> MedicalCheckUpWorkflowDM.addMedCheck(driver, medCheckSheet, rowIndex),
+                        rowIndex -> MedicalCheckUpWorkflowDM.addMedCheck(
+                                driver, medCheckSheet, rowIndex, true),
                         rowFailureRecovery);
                 SpreadsheetRowHelper.processRows(
                         vaccSheet,
@@ -196,7 +198,8 @@ public class TNRMaintDM {
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasMedicalRecordData(
                                 vaccSheet, "Vaccinations", rowIndex),
-                        rowIndex -> VaccinationWorkflowDM.addVaccinations(driver, vaccSheet, rowIndex),
+                        rowIndex -> VaccinationWorkflowDM.addVaccinations(
+                                driver, vaccSheet, rowIndex, true),
                         rowFailureRecovery);
                 PrescriptionWorkflowDM.Context prescriptionContext = new PrescriptionWorkflowDM.Context();
                 SpreadsheetRowHelper.processRows(
@@ -204,7 +207,8 @@ public class TNRMaintDM {
                         workbook,
                         workbookFile,
                         rowIndex -> WorkflowSupport.hasPrescriptionData(prescriptionSheet, rowIndex),
-                        rowIndex -> prescriptionContext.addPrescription(driver, prescriptionSheet, rowIndex),
+                        rowIndex -> prescriptionContext.addPrescription(
+                                driver, prescriptionSheet, rowIndex, true),
                         () -> {
                             prescriptionContext.resetAfterFailure();
                             rowFailureRecovery.run();

@@ -14,6 +14,11 @@ import static helpers.WorkflowSupport.*;
 
 public final class MedicalCheckUpWorkflow {
     public static void addMedCheck(WebDriver driver, Sheet medCheckSheet, int rowIndex) {
+        addMedCheck(driver, medCheckSheet, rowIndex, false);
+    }
+
+    public static void addMedCheck(
+            WebDriver driver, Sheet medCheckSheet, int rowIndex, boolean isTnrWorkflow) {
         int spreadsheetRow = rowIndex + 1;
         String catName = getCellValueAsString(getCell(medCheckSheet, rowIndex, 0)).trim();
         String neededOrGiven = getCellValueAsString(getCell(medCheckSheet, rowIndex, 1)).trim();
@@ -35,7 +40,7 @@ public final class MedicalCheckUpWorkflow {
                     "Medical Check-Up!C" + spreadsheetRow + " must contain a valid date.");
         }
 
-        openAnimalFromSearch(driver, catName, "Medical Check-Up!A" + spreadsheetRow);
+        openAnimalFromSearch(driver, catName, "Medical Check-Up!A" + spreadsheetRow, isTnrWorkflow);
         openAnimalHistoryAddForm(
                 driver, catName, "Medical History", "med.php", "Add a Medical Check-Up").click();
 

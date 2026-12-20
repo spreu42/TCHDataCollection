@@ -42,6 +42,7 @@ public final class WorkflowSupport {
         }
 
         WebElement input = driver.findElement(By.name(inputName));
+        input.click();
         input.clear();
         input.sendKeys(normalizedName.substring(0, 1));
         if (normalizedName.length() > 1) {
@@ -49,7 +50,8 @@ public final class WorkflowSupport {
         }
 
         By suggestions = By.cssSelector(
-                "a[href^=\"javascript:setField('" + suggestionListId + "', '"
+                "#" + suggestionListId + " a, "
+                        + "a[href^=\"javascript:setField('" + suggestionListId + "', '"
                         + inputName + "', '" + linkedFieldName + "',\"]");
         AutocompleteHelper.selectMatchingSuggestion(
                 driver, suggestions, normalizedName, fieldLabel + " from the site's suggestions");
@@ -83,16 +85,25 @@ public final class WorkflowSupport {
     }
 
     public static void openAnimalFromSearch(WebDriver driver, String animalName, String sourceCell) {
-        openAnimalFromSearch(driver, animalName, sourceCell, false);
+        openAnimalFromSearch(driver, animalName, sourceCell, false, false);
+    }
+
+    public static void openAnimalFromSearch(
+            WebDriver driver, String animalName, String sourceCell, boolean allowNoneLocation) {
+        openAnimalFromSearch(driver, animalName, sourceCell, false, allowNoneLocation);
     }
 
     public static String openAnimalFromCheckInSearch(
             WebDriver driver, String animalName, String sourceCell) {
-        return openAnimalFromSearch(driver, animalName, sourceCell, true);
+        return openAnimalFromSearch(driver, animalName, sourceCell, true, false);
     }
 
     private static String openAnimalFromSearch(
-            WebDriver driver, String animalName, String sourceCell, boolean checkInSearch) {
+            WebDriver driver,
+            String animalName,
+            String sourceCell,
+            boolean checkInSearch,
+            boolean allowNoneLocation) {
         String normalizedName = animalName == null ? "" : animalName.trim();
         if (normalizedName.isEmpty()) {
             throw new IllegalArgumentException("Animal name is blank in " + sourceCell + ".");
@@ -136,7 +147,11 @@ public final class WorkflowSupport {
                 && RulesHelper.isReturnedCatLocation(currentLocation);
         boolean newlyAddedBlankLocationOnCheckIn = checkInSearch
                 && (trimmedLocation.isEmpty() || "None".equalsIgnoreCase(trimmedLocation));
-        if (!approvedLocation && !returnedCatOnCheckIn && !newlyAddedBlankLocationOnCheckIn) {
+        boolean tnrNoneLocation = allowNoneLocation && "None".equalsIgnoreCase(trimmedLocation);
+        if (!approvedLocation
+                && !returnedCatOnCheckIn
+                && !newlyAddedBlankLocationOnCheckIn
+                && !tnrNoneLocation) {
             String displayedLocation = currentLocation == null || currentLocation.trim().isEmpty()
                     ? "<blank>"
                     : currentLocation.trim();

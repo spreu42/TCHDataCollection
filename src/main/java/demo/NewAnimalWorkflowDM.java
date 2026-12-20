@@ -55,28 +55,30 @@ public final class NewAnimalWorkflowDM {
         String chipNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(13) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(13)) : "";
         String tagNumber = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(14) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(14)) : "";
         String DOBest = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(15) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(15)) : "";
-        Cell dobCell = getCell(
-                newCatSheet,
-                rowIndex,
-                isTnrWorkflow ? getColumnIndexByHeader(newCatSheet, "Birthday") : 16);
         DateHelper.TnrAge tnrAge = isTnrWorkflow
-                ? DateHelper.parseTnrBirthday(
-                        dobCell, "New Intake - Add row " + (rowIndex + 1) + " Birthday")
+                ? DateHelper.parseTnrAge(
+                        getCell(newCatSheet, rowIndex, getColumnIndexByHeader(newCatSheet, "Year")),
+                        getCell(newCatSheet, rowIndex, getColumnIndexByHeader(newCatSheet, "Month")),
+                        getCell(newCatSheet, rowIndex, getColumnIndexByHeader(newCatSheet, "Day")),
+                        "New Intake - Add row " + (rowIndex + 1))
                 : null;
-        LocalDate DOB = isTnrWorkflow ? null : DateHelper.getCellValueAsDate(dobCell);
-        LocalDate altered = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(17) != null) ? DateHelper.getCellValueAsDate(newCatSheet.getRow(rowIndex).getCell(17)) : null;
-        String genComments = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(18) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(18)) : "";
-        String hidCommments = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(19) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(19)) : "";
-        String distinctFeatures = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(20) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(20)) : "";
-        String shortBio = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(21) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(21)) : "";
-        String longBio = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(22) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(22)) : "";
-        String fearfulStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(23) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(23)) : "";
-        String childrenStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(24) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(24)) : "";
-        String animalStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(25) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(25)) : "";
-        String socialStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(26) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(26)) : "";
-        String declawedStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(27) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(27)) : "";
-        String litterTrainStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(28) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(28)) : "";
-        String specialNeedsStat = (newCatSheet.getRow(rowIndex) != null && newCatSheet.getRow(rowIndex).getCell(29) != null) ? getCellValueAsString(newCatSheet.getRow(rowIndex).getCell(29)) : "";
+        LocalDate DOB = isTnrWorkflow
+                ? null
+                : DateHelper.getCellValueAsDate(getCell(newCatSheet, rowIndex, 16));
+        int tnrOffset = isTnrWorkflow ? 2 : 0;
+        LocalDate altered = DateHelper.getCellValueAsDate(getCell(newCatSheet, rowIndex, 17 + tnrOffset));
+        String genComments = getCellValueAsString(getCell(newCatSheet, rowIndex, 18 + tnrOffset));
+        String hidCommments = getCellValueAsString(getCell(newCatSheet, rowIndex, 19 + tnrOffset));
+        String distinctFeatures = getCellValueAsString(getCell(newCatSheet, rowIndex, 20 + tnrOffset));
+        String shortBio = getCellValueAsString(getCell(newCatSheet, rowIndex, 21 + tnrOffset));
+        String longBio = getCellValueAsString(getCell(newCatSheet, rowIndex, 22 + tnrOffset));
+        String fearfulStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 23 + tnrOffset));
+        String childrenStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 24 + tnrOffset));
+        String animalStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 25 + tnrOffset));
+        String socialStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 26 + tnrOffset));
+        String declawedStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 27 + tnrOffset));
+        String litterTrainStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 28 + tnrOffset));
+        String specialNeedsStat = getCellValueAsString(getCell(newCatSheet, rowIndex, 29 + tnrOffset));
 
         String uniqueCatName = nameofCat;
         if (hasData(newCatSheet, rowIndex)) {
