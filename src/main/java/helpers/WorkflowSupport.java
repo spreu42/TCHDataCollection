@@ -5,6 +5,7 @@ import helpers.AutocompleteHelper;
 import helpers.FormHelper;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.Keys;
 import org.openqa.selenium.NoAlertPresentException;
 import org.openqa.selenium.OutputType;
 import org.openqa.selenium.StaleElementReferenceException;
@@ -41,20 +42,38 @@ public final class WorkflowSupport {
             return;
         }
 
-        WebElement input = driver.findElement(By.name(inputName));
+        WebElement input = driver.findElements(By.name(inputName)).stream()
+                .filter(WebElement::isDisplayed)
+                .findFirst()
+                .orElseGet(() -> driver.findElement(By.name(inputName)));
         input.click();
         input.clear();
+        input.sendKeys(Keys.chord(Keys.CONTROL, "a"), Keys.DELETE);
         input.sendKeys(normalizedName.substring(0, 1));
         if (normalizedName.length() > 1) {
             input.sendKeys(normalizedName.substring(1));
         }
+        ((JavascriptExecutor) driver).executeScript(
+                "arguments[0].dispatchEvent(new KeyboardEvent('keyup', {bubbles:true}));"
+                        + "if (typeof arguments[0].onkeyup === 'function') { arguments[0].onkeyup(); }",
+                input);
 
         By suggestions = By.cssSelector(
                 "#" + suggestionListId + " a, "
-                        + "a[href^=\"javascript:setField('" + suggestionListId + "', '"
-                        + inputName + "', '" + linkedFieldName + "',\"]");
-        AutocompleteHelper.selectMatchingSuggestion(
-                driver, suggestions, normalizedName, fieldLabel + " from the site's suggestions");
+                        + "a[href*=\"setField(\"][href*=\"'" + inputName + "'\"]");
+        try {
+            AutocompleteHelper.selectMatchingSuggestion(
+                    driver, suggestions, normalizedName, fieldLabel + " from the site's suggestions");
+        } catch (IllegalStateException e) {
+            String inputValue = input.getDomProperty("value");
+            String containerHtml = String.valueOf(((JavascriptExecutor) driver).executeScript(
+                    "var el = document.getElementById(arguments[0]);"
+                            + "return el ? el.innerHTML.slice(0, 400) : '<missing #' + arguments[0] + '>';",
+                    suggestionListId));
+            throw new IllegalStateException(
+                    e.getMessage() + " (input='" + inputValue + "', #" + suggestionListId + "=" + containerHtml + ")",
+                    e);
+        }
 
         try {
             new WebDriverWait(driver, Duration.ofSeconds(10)).until(currentDriver -> {
