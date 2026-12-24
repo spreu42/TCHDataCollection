@@ -63,6 +63,7 @@ public class TNRMaint {
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
 
+            List<String> microchipWarnings = new ArrayList<>();
             WebDriver driver = new ChromeDriver();
             try {
                 driver.get("https://ishelter.ishelters.com/");
@@ -145,7 +146,8 @@ public class TNRMaint {
                                     newCatSheet,
                                     rowIndex,
                                     remainingNewAnimalRows[0] == totalNewAnimalRows,
-                                    true);
+                                    true,
+                                    microchipWarnings);
                             requestedToAssignedNames.put(animalName, assignedName);
                             addedAnimalNames.add(assignedName);
                             addedAnimalBirthDates.put(assignedName, dateOfBirth);
@@ -168,7 +170,8 @@ public class TNRMaint {
                         addedAnimalBirthDates,
                         workbook,
                         workbookFile,
-                        collectionDate);
+                        collectionDate,
+                        true);
                 ReleaseWorkflow.prepareReleaseDates(
                         releaseSheet, checkinSheet, workbook, workbookFile);
                 for (int rowIndex = 1; rowIndex <= checkinSheet.getLastRowNum(); rowIndex++) {
@@ -179,6 +182,7 @@ public class TNRMaint {
                     }
                 }
                 String[] directCheckInAnimalName = { newlyAddedAnimalName };
+                boolean[] checkInFailed = { false };
                 SpreadsheetRowHelper.processRows(
                         checkinSheet,
                         workbook,
@@ -191,8 +195,14 @@ public class TNRMaint {
                         },
                         () -> {
                             directCheckInAnimalName[0] = null;
+                            checkInFailed[0] = true;
                             rowFailureRecovery.run();
                         });
+                if (checkInFailed[0]) {
+                    throw new IllegalStateException(
+                            "New Intake - Check-In failed; halting all remaining TNR steps "
+                                    + "(Release Info, medical, vaccinations, and prescriptions).");
+                }
                 for (int rowIndex = 1; rowIndex <= releaseSheet.getLastRowNum(); rowIndex++) {
                     if (WorkflowSupport.hasData(releaseSheet, rowIndex)
                             && !ReleaseWorkflow.hasCatNames(releaseSheet, rowIndex)) {
@@ -248,6 +258,9 @@ public class TNRMaint {
                             rowFailureRecovery.run();
                         });
             } finally {
+                for (String warning : microchipWarnings) {
+                    System.out.println("[Warning] " + warning);
+                }
                 driver.quit();
             }
         }

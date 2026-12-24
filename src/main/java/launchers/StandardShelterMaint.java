@@ -65,6 +65,7 @@ public class StandardShelterMaint {
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
 
+            List<String> microchipWarnings = new ArrayList<>();
             WebDriver driver = new ChromeDriver();
             try {
                 driver.get("https://ishelter.ishelters.com/");
@@ -120,7 +121,9 @@ public class StandardShelterMaint {
                                     driver,
                                     newCatSheet,
                                     rowIndex,
-                                    remainingNewAnimalRows[0] == totalNewAnimalRows);
+                                    remainingNewAnimalRows[0] == totalNewAnimalRows,
+                                    false,
+                                    microchipWarnings);
                             requestedToAssignedNames.put(animalName, assignedName);
                             addedAnimalNames.add(assignedName);
                             addedAnimalBirthDates.put(assignedName, dateOfBirth);
@@ -233,6 +236,9 @@ public class StandardShelterMaint {
                             rowFailureRecovery.run();
                         });
             } finally {
+                for (String warning : microchipWarnings) {
+                    System.out.println("[Warning] " + warning);
+                }
                 driver.quit();
             }
         }

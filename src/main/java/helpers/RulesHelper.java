@@ -16,6 +16,7 @@ public final class RulesHelper {
     private static final String DEFAULT_CHECKED_IN_BY = "Data Collection";
     private static final String STATUS_WITHOUT_CHANGE_DATE = "Awaiting Medical Clearance";
     private static final String RETURNED_CAT_LOCATION = "With Adopter";
+    public static final String TNR_FIRST_VACCINE = "RCP - 1 year";
     private static final String KITTEN_FIRST_VACCINE = "RCP - kitten A";
     private static final String ADULT_FIRST_VACCINE = "RCP - adult initial";
     // Restrict existing-cat updates to active shelter or foster placements, helping prevent
@@ -110,6 +111,20 @@ public final class RulesHelper {
      */
     public static LocalDate newCatNeededDate(
             LocalDate dateOfBirth, LocalDate checkInDate, LocalDate spreadsheetOverride) {
+        return newCatNeededDate(dateOfBirth, checkInDate, spreadsheetOverride, false);
+    }
+
+    /**
+     * Applies the age-based date rule used for new-cat Needed medical entries.
+     * A spreadsheet date overrides the calculation. In the shelter workflow, cats 4 months
+     * or older (or with unknown DOB) are due on Check-In; younger kittens follow the
+     * ninth-week birthday / two-week Check-In rule.
+     */
+    public static LocalDate newCatNeededDate(
+            LocalDate dateOfBirth,
+            LocalDate checkInDate,
+            LocalDate spreadsheetOverride,
+            boolean isShelterWorkflow) {
         if (spreadsheetOverride != null) {
             return spreadsheetOverride;
         }
@@ -118,11 +133,14 @@ public final class RulesHelper {
                     "A Check-In date is required to calculate the Combo (FIV & FeLV) Needed date.");
         }
         if (dateOfBirth == null) {
-            return checkInDate.plusWeeks(2);
+            return isShelterWorkflow ? checkInDate : checkInDate.plusWeeks(2);
         }
         if (dateOfBirth.isAfter(checkInDate)) {
             throw new IllegalArgumentException(
                     "The cat's date of birth cannot be after the Check-In date.");
+        }
+        if (isShelterWorkflow && !checkInDate.isBefore(dateOfBirth.plusMonths(4))) {
+            return checkInDate;
         }
 
         LocalDate ninthWeekBirthday = dateOfBirth.plusWeeks(9);

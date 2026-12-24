@@ -1,5 +1,6 @@
 package prod;
 
+import helpers.AddPersonWorkflow;
 import helpers.CatIncrementer;
 import helpers.DateHelper;
 import helpers.FormHelper;
@@ -10,6 +11,7 @@ import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.Select;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 import org.apache.poi.ss.usermodel.*;
@@ -18,14 +20,28 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.regex.Pattern;
 
 
 import static helpers.WorkflowSupport.*;
 
 public final class NewAnimalWorkflow {
+    private static final Pattern TNR_TAG_FORMAT = Pattern.compile(
+            "^[A-Za-z][A-Za-z.'-]*(?:\\s+[A-Za-z][A-Za-z.'-]*)*\\s+\\d{2}\\s*(?:-\\s*)?\\d+\\s+year\\s+vax$",
+            Pattern.CASE_INSENSITIVE);
     public static String addNewCat(
             WebDriver driver, Sheet newCatSheet, int rowIndex, boolean isInitialAnimal) {
-        return addNewCat(driver, newCatSheet, rowIndex, isInitialAnimal, false);
+        return addNewCat(driver, newCatSheet, rowIndex, isInitialAnimal, false, null);
+    }
+
+    public static String addNewCat(
+            WebDriver driver,
+            Sheet newCatSheet,
+            int rowIndex,
+            boolean isInitialAnimal,
+            boolean isTnrWorkflow) {
+        return addNewCat(driver, newCatSheet, rowIndex, isInitialAnimal, isTnrWorkflow, null);
     }
 
     @SuppressWarnings("null")
@@ -34,7 +50,8 @@ public final class NewAnimalWorkflow {
             Sheet newCatSheet,
             int rowIndex,
             boolean isInitialAnimal,
-            boolean isTnrWorkflow) {
+            boolean isTnrWorkflow,
+            List<String> microchipWarningsOut) {
         // Implementation for adding a new cat based on the data in newCatSheet
         
         //Gather all filled fields for a new cat
@@ -110,37 +127,19 @@ public final class NewAnimalWorkflow {
 
         String uniqueCatName = nameofCat;
         if (hasData(newCatSheet, rowIndex)) {
-            By addAnimalLink = isInitialAnimal
-                    ? By.linkText("Add Animal")
-                    : By.cssSelector(
-                            "img[src='/i/add.gif'][title='Add Another Animal'][alt='Add Another Animal']");
-            String addAnimalLinkDescription = isInitialAnimal
-                    ? "Add Animal"
-                    : "Add Another Animal";
-            try {
-                new WebDriverWait(driver, Duration.ofSeconds(15))
-                        .until(ExpectedConditions.elementToBeClickable(addAnimalLink))
-                        .click();
-            } catch (TimeoutException e) {
-                throw new IllegalStateException(
-                        "Could not find the '" + addAnimalLinkDescription
-                                + "' link before adding New Intake - Add row " + (rowIndex + 1)
-                                + ". Current page: "
-                                + driver.getTitle() + " (" + driver.getCurrentUrl() + ")",
-                        e);
+            boolean overwriteExisting = isTnrWorkflow
+                    && CatIncrementer.openFirstPrefixMatch(driver, "Placeholder");
+            if (!overwriteExisting) {
+                navigateToAddAnimalForm(driver, isInitialAnimal, rowIndex);
             }
             uniqueCatName = CatIncrementer.findAvailableName(driver, nameofCat);
-            driver.findElement(By.name("n")).sendKeys(uniqueCatName);
-            driver.findElement(By.name("as")).sendKeys(AliasofCat);
-            FormHelper.selectOptionalDropdown(driver, "b", breed);
-            FormHelper.selectOptionalDropdown(driver, "at", catType);
-            if ("Yes".equals(readyToAdopt)) {
-                FormHelper.setCheckbox(driver, "rta", true);
-            }
-            if ("Yes".equals(webDisplay)) {
-                FormHelper.setCheckbox(driver, "sw", true);
-            }
-            FormHelper.selectOptionalDropdown(driver, "st", catStatus);
+            setFieldText(driver, "n", uniqueCatName, overwriteExisting);
+            setFieldText(driver, "as", AliasofCat, overwriteExisting);
+            selectOrResetDropdown(driver, "b", breed, overwriteExisting);
+            selectOrResetDropdown(driver, "at", catType, overwriteExisting);
+            FormHelper.setCheckbox(driver, "rta", "Yes".equals(readyToAdopt));
+            FormHelper.setCheckbox(driver, "sw", "Yes".equals(webDisplay));
+            selectOrResetDropdown(driver, "st", catStatus, overwriteExisting);
             String normalizedCatStatus = catStatus.trim();
             if (RulesHelper.shouldEnterStatusChangeDate(normalizedCatStatus)) {
                 DateHelper.enterDateText(
@@ -148,15 +147,45 @@ public final class NewAnimalWorkflow {
                         "std",
                         RulesHelper.statusChangeDate(statusChangeDate, LocalDate.now()),
                         false);
+            } else if (overwriteExisting) {
+                clearOptionalField(driver, "std");
             }
-            FormHelper.selectOptionalDropdown(driver, "g", gender);
-            FormHelper.selectOptionalDropdown(driver, "pc", catColor);
-            FormHelper.selectOptionalDropdown(driver, "mt", chipType);
-            driver.findElement(By.name("mn")).sendKeys(chipNumber);
-            driver.findElement(By.name("tn")).sendKeys(tagNumber);
-            
+            selectOrResetDropdown(driver, "g", gender, overwriteExisting);
+            selectOrResetDropdown(driver, "pc", catColor, overwriteExisting);
+            selectOrResetDropdown(driver, "mt", chipType, overwriteExisting);
+            setFieldText(driver, "mn", chipNumber, overwriteExisting);
+            if (!chipNumber.trim().isEmpty()
+                    && chipNumber.replaceAll("\\D", "").length() < 15
+                    && microchipWarningsOut != null) {
+                microchipWarningsOut.add("Verify " + uniqueCatName
+                        + "'s microchip as the number entered was less than 15 digits");
+            }
+            setFieldText(driver, "tn", tagNumber, overwriteExisting);
+            if (isTnrWorkflow
+                    && !tagNumber.trim().isEmpty()
+                    && !TNR_TAG_FORMAT.matcher(tagNumber.trim()).matches()
+                    && microchipWarningsOut != null) {
+                microchipWarningsOut.add("Verify " + uniqueCatName
+                        + "'s tag number ('" + tagNumber.trim()
+                        + "') as it does not match the expected format (e.g., 'Vondra 26 - 1 year vax')");
+            }
+
             if (isTnrWorkflow) {
-                DateHelper.selectTnrBirthday(driver, tnrAge);
+                if (overwriteExisting) {
+                    clearOptionalField(driver, "bd");
+                }
+                if (tnrAge != null) {
+                    if (!driver.findElements(By.name("year")).isEmpty()) {
+                        DateHelper.selectTnrBirthday(driver, tnrAge);
+                    } else if (!driver.findElements(By.name("bd")).isEmpty()) {
+                        LocalDate derivedDob = LocalDate.now()
+                                .minusYears(tnrAge.years())
+                                .minusMonths(tnrAge.months())
+                                .minusDays(tnrAge.days());
+                        DateHelper.selectDateFromPicker(
+                                driver, driver.findElement(By.name("bd")), derivedDob);
+                    }
+                }
             } else if (DOB != null) {
                 WebElement dobField = driver.findElement(By.name("bd"));
                 DateHelper.selectDateFromPicker(driver, dobField, DOB);
@@ -164,17 +193,19 @@ public final class NewAnimalWorkflow {
 
             if (altered != null) {
                 DateHelper.enterDateText(driver, "nd", altered, true);
+            } else if (overwriteExisting) {
+                clearOptionalField(driver, "nd");
             }
 
-            FormHelper.enterText(driver, "gc", genComments);
-            FormHelper.enterText(driver, "hc", hidCommments);
-            driver.findElement(By.name("df")).sendKeys(distinctFeatures);
-            driver.findElement(By.name("sbio")).sendKeys(shortBio);
-            driver.findElement(By.name("lbio")).sendKeys(longBio);
-            
-            //driver.findElement(By.cssSelector("label[for='e']")).click();
+            setFieldText(driver, "gc", genComments, overwriteExisting);
+            setFieldText(driver, "hc", hidCommments, overwriteExisting);
+            setFieldText(driver, "df", distinctFeatures, overwriteExisting);
+            setFieldText(driver, "sbio", shortBio, overwriteExisting);
+            setFieldText(driver, "lbio", longBio, overwriteExisting);
 
-            if ("Yes".equalsIgnoreCase(DOBest.trim())) {
+            if (overwriteExisting) {
+                FormHelper.setCheckbox(driver, "e", "Yes".equalsIgnoreCase(DOBest.trim()));
+            } else if ("Yes".equalsIgnoreCase(DOBest.trim())) {
                 FormHelper.setCheckbox(driver, "e", true);
                 if (!driver.findElement(By.name("e")).isSelected()) {
                     throw new IllegalStateException(
@@ -183,48 +214,20 @@ public final class NewAnimalWorkflow {
                 }
             }
 
-            if ("Yes".equals(goodChildrenStat)) {
-                driver.findElement(By.cssSelector("[value='567']")).click();
-            }
-            if ("Yes".equals(goodDogStat)) {
-                driver.findElement(By.cssSelector("[value='570']")).click();
-            }
-            if ("Yes".equals(noYoungChildrenStat)) {
-                driver.findElement(By.cssSelector("[value='618']")).click();
-            }
-            if ("Yes".equals(noDogStat)) {
-                driver.findElement(By.name("1861")).click();
-            }
-            if ("Yes".equals(shyStat)) {
-                driver.findElement(By.name("662")).click();
-            }
-            if ("Yes".equals(singletonStat)) {
-                driver.findElement(By.name("617")).click();
-            }
-            if ("Yes".equals(socialStat)) {
-                driver.findElement(By.name("568")).click();
-            }
-            if ("Yes".equals(unpredictableStat)) {
-                driver.findElement(By.name("664")).click();
-            }
-            if ("Yes".equals(declawed4PawStat)) {
-                driver.findElement(By.name("aa280")).click();
-            }
-            if ("Yes".equals(declawedFrontStat)) {
-                driver.findElement(By.name("aa23")).click();
-            }
-            if ("Yes".equalsIgnoreCase(earTippedStat.trim())) {
-                driver.findElement(By.name("aa225")).click();
-            }
-            if ("Yes".equals(FaFFStat)) {
-                driver.findElement(By.name("aa1207")).click();
-            }
-            if ("Yes".equals(specialNeedsStat)) {
-                driver.findElement(By.name("aa95")).click();
-            }
-            //WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
-            //wait.until(ExpectedConditions.elementToBeClickable(By.id("justkidding")));
-            
+            setAttributeCheckbox(driver, By.cssSelector("[value='567']"), "Yes".equals(goodChildrenStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.cssSelector("[value='570']"), "Yes".equals(goodDogStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.cssSelector("[value='618']"), "Yes".equals(noYoungChildrenStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("1861"), "Yes".equals(noDogStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("662"), "Yes".equals(shyStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("617"), "Yes".equals(singletonStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("568"), "Yes".equals(socialStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("664"), "Yes".equals(unpredictableStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("aa280"), "Yes".equals(declawed4PawStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("aa23"), "Yes".equals(declawedFrontStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("aa225"), "Yes".equalsIgnoreCase(earTippedStat.trim()), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("aa1207"), "Yes".equals(FaFFStat), overwriteExisting);
+            setAttributeCheckbox(driver, By.name("aa95"), "Yes".equals(specialNeedsStat), overwriteExisting);
+
             By submitButton = By.cssSelector("div[id='content'] input[id='submit']");
             String formUrl = driver.getCurrentUrl();
             driver.findElement(submitButton).click();
@@ -253,6 +256,74 @@ public final class NewAnimalWorkflow {
             }
         }
         return uniqueCatName;
+    }
+
+    private static void navigateToAddAnimalForm(
+            WebDriver driver, boolean isInitialAnimal, int rowIndex) {
+        By addAnotherLink = By.cssSelector(
+                "img[src='/i/add.gif'][title='Add Another Animal'][alt='Add Another Animal']");
+        if (!isInitialAnimal && !driver.findElements(addAnotherLink).isEmpty()) {
+            new WebDriverWait(driver, Duration.ofSeconds(15))
+                    .until(ExpectedConditions.elementToBeClickable(addAnotherLink))
+                    .click();
+            return;
+        }
+        if (!isInitialAnimal && driver.findElements(By.linkText("Add Animal")).isEmpty()) {
+            AddPersonWorkflow.returnToAnimalSection(driver);
+        }
+        By addAnimalLink = By.linkText("Add Animal");
+        try {
+            new WebDriverWait(driver, Duration.ofSeconds(15))
+                    .until(ExpectedConditions.elementToBeClickable(addAnimalLink))
+                    .click();
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(
+                    "Could not find the 'Add Animal' link before adding New Intake - Add row "
+                            + (rowIndex + 1) + ". Current page: "
+                            + driver.getTitle() + " (" + driver.getCurrentUrl() + ")",
+                    e);
+        }
+    }
+
+    private static void setFieldText(
+            WebDriver driver, String fieldName, String value, boolean clearFirst) {
+        WebElement field = driver.findElement(By.name(fieldName));
+        if (clearFirst) {
+            field.clear();
+        }
+        if (value != null && !value.isEmpty()) {
+            field.sendKeys(value);
+        }
+    }
+
+    private static void clearOptionalField(WebDriver driver, String fieldName) {
+        for (WebElement field : driver.findElements(By.name(fieldName))) {
+            field.clear();
+        }
+    }
+
+    private static void selectOrResetDropdown(
+            WebDriver driver, String fieldName, String value, boolean resetWhenBlank) {
+        String normalizedValue = value == null ? "" : value.trim();
+        if (!normalizedValue.isEmpty()) {
+            FormHelper.selectByVisibleText(driver, fieldName, normalizedValue);
+        } else if (resetWhenBlank) {
+            Select select = new Select(driver.findElement(By.name(fieldName)));
+            if (!select.getOptions().isEmpty()) {
+                select.selectByIndex(0);
+            }
+        }
+    }
+
+    private static void setAttributeCheckbox(
+            WebDriver driver, By locator, boolean selected, boolean resetWhenFalse) {
+        if (!selected && !resetWhenFalse) {
+            return;
+        }
+        WebElement checkbox = driver.findElement(locator);
+        if (checkbox.isSelected() != selected) {
+            checkbox.click();
+        }
     }
 
     private static String getNewAnimalField(

@@ -165,6 +165,9 @@ public final class CheckInWorkflow {
                         driver, catList.get(0), checkInSource);
                 RulesHelper.validateReturnedCatPlacement(
                             currentLocation, move, location, subLocation, checkInSource);
+                if (RulesHelper.isReturnedCatLocation(currentLocation)) {
+                    ensureReturnedCatRttaUnchecked(driver, spreadsheetRow);
+                }
                 if (addLitter) {
                     LitterWorkflow.addLitter(driver, catList, motherName, spreadsheetRow);
                     currentLocation = openAnimalFromCheckInSearch(
@@ -360,6 +363,20 @@ public final class CheckInWorkflow {
                             + " was selected on screen but is missing from the submitted form. "
                             + "Check-In was not submitted.");
         }
+    }
+
+    private static void ensureReturnedCatRttaUnchecked(WebDriver driver, int spreadsheetRow) {
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+        WebElement rtta = wait.until(
+                ExpectedConditions.presenceOfElementLocated(By.name("rtta")));
+        if (!rtta.isSelected()) {
+            return;
+        }
+        rtta.click();
+        By submitButton = By.cssSelector("div[id='content'] input[id='submit']");
+        String formUrl = driver.getCurrentUrl();
+        driver.findElement(submitButton).click();
+        waitForFormSubmission(driver, submitButton, formUrl, "New Intake - Check-In (rtta)", spreadsheetRow);
     }
 
     private static String synchronizeCheckInPersonLink(

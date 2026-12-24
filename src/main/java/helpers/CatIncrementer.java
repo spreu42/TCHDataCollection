@@ -44,7 +44,59 @@ public final class CatIncrementer {
         return candidate;
     }
 
+    /**
+     * Searches Quick Search for any animal whose name starts with {@code prefix}
+     * (case-insensitive). If found, clicks the first match, waits for the animal
+     * profile form to load, and returns {@code true}. Otherwise clears Quick Search
+     * and returns {@code false}.
+     */
+    public static boolean openFirstPrefixMatch(WebDriver driver, String prefix) {
+        String normalizedPrefix = prefix == null ? "" : prefix.trim();
+        if (normalizedPrefix.isEmpty()) {
+            throw new IllegalArgumentException("A prefix is required for Quick Search.");
+        }
+
+        List<String> results = searchQuickSearch(driver, normalizedPrefix, "prefix '" + normalizedPrefix + "'");
+        String matchedText = results.stream()
+                .filter(text -> startsWithIgnoreCase(text, normalizedPrefix))
+                .findFirst()
+                .orElse(null);
+        if (matchedText == null) {
+            clearQuickSearch(driver);
+            return false;
+        }
+
+        WebDriverWait wait = new WebDriverWait(driver, QUICK_SEARCH_TIMEOUT);
+        wait.until(currentDriver -> {
+            for (WebElement option : currentDriver.findElements(QUICK_SEARCH_RESULTS)) {
+                try {
+                    if (option.isDisplayed()
+                            && startsWithIgnoreCase(option.getText().trim(), normalizedPrefix)) {
+                        option.click();
+                        return true;
+                    }
+                } catch (StaleElementReferenceException ignored) {
+                    // Suggestions can refresh while iterating.
+                }
+            }
+            return null;
+        });
+        wait.until(ExpectedConditions.visibilityOfElementLocated(By.name("n")));
+        return true;
+    }
+
     private static boolean hasExactMatch(WebDriver driver, String candidate) {
+        List<String> results = searchQuickSearch(driver, candidate, "cat name '" + candidate + "'");
+        boolean exactMatch = results.stream().anyMatch(
+                result -> AutocompleteHelper.matchesName(result, candidate));
+        if (!exactMatch) {
+            clearQuickSearch(driver);
+        }
+        return exactMatch;
+    }
+
+    private static List<String> searchQuickSearch(
+            WebDriver driver, String query, String contextLabel) {
         WebDriverWait wait = new WebDriverWait(driver, QUICK_SEARCH_TIMEOUT);
         WebElement searchField;
         try {
@@ -52,18 +104,18 @@ public final class CatIncrementer {
                     ExpectedConditions.visibilityOfElementLocated(QUICK_SEARCH_FIELD));
         } catch (TimeoutException e) {
             throw new IllegalStateException(
-                    "Quick Search was not available while checking cat name '" + candidate + "'.", e);
+                    "Quick Search was not available while checking " + contextLabel + ".", e);
         }
 
         searchField.clear();
         double requestStart = ((Number) ((JavascriptExecutor) driver).executeScript(
                 "return window.performance.now();")).doubleValue();
-        searchField.sendKeys(candidate);
+        searchField.sendKeys(query);
 
         List<List<String>> previousResults = new ArrayList<>();
         int[] stableSamples = { 0 };
         try {
-            List<String> results = wait.until(currentDriver -> {
+            return wait.until(currentDriver -> {
                 if (!quickSearchRequestCompleted(currentDriver, requestStart)) {
                     return null;
                 }
@@ -83,18 +135,22 @@ public final class CatIncrementer {
                 }
                 return stableSamples[0] >= 1 ? currentResults : null;
             });
-            boolean exactMatch = results.stream().anyMatch(
-                    result -> AutocompleteHelper.matchesName(result, candidate));
-            if (!exactMatch) {
-                WebElement currentSearchField = driver.findElement(QUICK_SEARCH_FIELD);
-                currentSearchField.clear();
-                currentSearchField.sendKeys(Keys.ESCAPE);
-            }
-            return exactMatch;
         } catch (TimeoutException e) {
             throw new IllegalStateException(
-                    "Quick Search did not return a stable result for cat name '" + candidate + "'.", e);
+                    "Quick Search did not return a stable result for " + contextLabel + ".", e);
         }
+    }
+
+    private static void clearQuickSearch(WebDriver driver) {
+        WebElement currentSearchField = driver.findElement(QUICK_SEARCH_FIELD);
+        currentSearchField.clear();
+        currentSearchField.sendKeys(Keys.ESCAPE);
+    }
+
+    private static boolean startsWithIgnoreCase(String text, String prefix) {
+        return text != null
+                && text.length() >= prefix.length()
+                && text.regionMatches(true, 0, prefix, 0, prefix.length());
     }
 
     private static boolean quickSearchRequestCompleted(WebDriver driver, double requestStart) {

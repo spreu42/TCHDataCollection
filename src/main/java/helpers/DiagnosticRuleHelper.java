@@ -67,7 +67,7 @@ public final class DiagnosticRuleHelper {
                 }
                 LocalDate dateOfBirth = findDateOfBirth(newAnimalBirthDates, animalName);
                 LocalDate neededDate = RulesHelper.newCatNeededDate(
-                        dateOfBirth, checkInDate, null);
+                        dateOfBirth, checkInDate, null, true);
                 changed |= ensureNeededRow(
                         diagnosticsSheet, animalName, neededDate, dateStyle);
             }

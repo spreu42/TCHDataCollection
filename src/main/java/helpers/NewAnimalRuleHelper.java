@@ -43,6 +43,26 @@ public final class NewAnimalRuleHelper {
             Workbook workbook,
             File workbookFile,
             LocalDate currentDate) throws IOException {
+        addNeededRows(
+                checkInSheet,
+                procedureSheet,
+                vaccinationSheet,
+                newAnimalBirthDates,
+                workbook,
+                workbookFile,
+                currentDate,
+                false);
+    }
+
+    public static void addNeededRows(
+            Sheet checkInSheet,
+            Sheet procedureSheet,
+            Sheet vaccinationSheet,
+            Map<String, LocalDate> newAnimalBirthDates,
+            Workbook workbook,
+            File workbookFile,
+            LocalDate currentDate,
+            boolean isTnrWorkflow) throws IOException {
         if (currentDate == null) {
             throw new IllegalArgumentException("A current date is required for Check-In date defaults.");
         }
@@ -68,12 +88,13 @@ public final class NewAnimalRuleHelper {
                 LocalDate dateOfBirth = findDateOfBirth(newAnimalBirthDates, animalName);
 
                 LocalDate procedureDate = RulesHelper.newCatNeededDate(
-                        dateOfBirth, checkInDate, null);
+                        dateOfBirth, checkInDate, null, !isTnrWorkflow);
                 changed |= ensureProcedureRow(
                         procedureSheet, animalName, procedureDate, dateStyle);
 
-                String vaccineType = RulesHelper.firstVaccinationType(
-                        dateOfBirth, checkInDate);
+                String vaccineType = isTnrWorkflow
+                        ? RulesHelper.TNR_FIRST_VACCINE
+                        : RulesHelper.firstVaccinationType(dateOfBirth, checkInDate);
                 LocalDate vaccinationDate = RulesHelper.firstVaccinationNeededDate(
                         dateOfBirth, checkInDate, null);
                 changed |= ensureNeededRow(

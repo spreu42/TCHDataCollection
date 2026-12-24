@@ -65,13 +65,20 @@ public final class WorkflowSupport {
             AutocompleteHelper.selectMatchingSuggestion(
                     driver, suggestions, normalizedName, fieldLabel + " from the site's suggestions");
         } catch (IllegalStateException e) {
+            boolean isAnimalField = fieldLabel != null && fieldLabel.toLowerCase().contains("animal");
+            String friendlyMessage = isAnimalField
+                    ? "'" + normalizedName + "' was not found in iShelters (" + fieldLabel + ")."
+                    : "'" + normalizedName + "' was not found as an existing caretaker/person in iShelters ("
+                            + fieldLabel + "). Check the spelling or add them on 'Add New Person'.";
+            System.err.println("[Check-In] " + friendlyMessage);
             String inputValue = input.getDomProperty("value");
             String containerHtml = String.valueOf(((JavascriptExecutor) driver).executeScript(
                     "var el = document.getElementById(arguments[0]);"
                             + "return el ? el.innerHTML.slice(0, 400) : '<missing #' + arguments[0] + '>';",
                     suggestionListId));
             throw new IllegalStateException(
-                    e.getMessage() + " (input='" + inputValue + "', #" + suggestionListId + "=" + containerHtml + ")",
+                    friendlyMessage + " " + e.getMessage()
+                            + " (input='" + inputValue + "', #" + suggestionListId + "=" + containerHtml + ")",
                     e);
         }
 
