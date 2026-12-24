@@ -1,12 +1,5 @@
-weighday\WeighDayWorkflow$RunPlan.class
-helpers\DateHelper$TnrAge.class
-weighday\WeighDayWorkflow$ExportedPrescription.class
-weighday\WeighDayWorkflow$SheetPlan.class
-launchers\TCHLauncher$3.class
-weighday\WeighDayWorkflow$MovedCell.class
-weighday\WeighDayWorkflow$ExportedWeight.class
-weighday\WeighDayWorkflow$MigrationResult.class
-launchers\TCHLauncher$4.class
-weighday\WeighDayWorkflow$1.class
-weighday\WeighDayWorkflow$TreatmentGroup.class
-weighday\WeighDayWorkflow$SheetStats.class
+weighday\Grabber$MedicationEntry.class
+weighday\Grabber.class
+weighday\WeighDayWorkflow$RowSnapshot.class
+weighday\Grabber$PrescriptionRow.class
+weighday\WeighDayWorkflow$CellSnapshot.class
