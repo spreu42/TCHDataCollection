@@ -6,6 +6,7 @@ import helpers.AddPersonWorkflow;
 import helpers.AnimalNameHelper;
 import helpers.DateHelper;
 import helpers.DiagnosticRuleHelper;
+import helpers.MoveSheetHelper;
 import helpers.NewAnimalRuleHelper;
 import helpers.UpdatesSheetHelper;
 import helpers.UpdatesWorkflow;
@@ -33,6 +34,7 @@ import prod.CheckInWorkflow;
 import prod.DiagnosticsWorkflow;
 import prod.MedicalCheckUpWorkflow;
 import prod.MedicalProcedureWorkflow;
+import prod.MoveWorkflow;
 import prod.NewAnimalWorkflow;
 import prod.PrescriptionWorkflow;
 import prod.VaccinationWorkflow;
@@ -62,6 +64,7 @@ public class StandardShelterMaint {
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
             Sheet addPersonSheet = AddPersonSheetHelper.findSheet(workbook);
             Sheet updatesSheet = UpdatesSheetHelper.requireUpdatesSheet(workbook);
+            Sheet movesSheet = MoveSheetHelper.findMovesSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
 
@@ -178,7 +181,7 @@ public class StandardShelterMaint {
                             directCheckInAnimalName[0] = null;
                             rowFailureRecovery.run();
                         });
-                System.out.println("[Debug] Phase 4: Updates");
+                System.out.println("[Debug] Phase 4: Existing Cat Updates");
                 SpreadsheetRowHelper.processRows(
                         updatesSheet,
                         workbook,
@@ -187,6 +190,16 @@ public class StandardShelterMaint {
                         rowIndex -> UpdatesWorkflow.updateExistingCat(
                                 driver, updatesSheet, rowIndex, workbook),
                         rowFailureRecovery);
+                if (movesSheet != null) {
+                    System.out.println("[Debug] Phase 5: Existing Cat Moves");
+                    SpreadsheetRowHelper.processRows(
+                            movesSheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> MoveWorkflow.hasData(movesSheet, rowIndex),
+                            rowIndex -> MoveWorkflow.moveExistingCat(driver, movesSheet, rowIndex),
+                            rowFailureRecovery);
+                }
                 System.out.println("[Debug] Phase 5: Medical Procedure");
                 SpreadsheetRowHelper.processRows(
                         procedureSheet,

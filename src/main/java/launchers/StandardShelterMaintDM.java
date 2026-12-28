@@ -27,7 +27,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import helpers.MoveSheetHelper;
 import helpers.SpreadsheetRowHelper;
+import prod.MoveWorkflow;
 import demo.CheckInWorkflowDM;
 import demo.DiagnosticsWorkflowDM;
 import demo.MedicalCheckUpWorkflowDM;
@@ -57,6 +59,7 @@ public class StandardShelterMaintDM {
             Sheet prescriptionSheet = workbook.getSheet("Prescriptions");
             Sheet addPersonSheet = AddPersonSheetHelper.findSheet(workbook);
             Sheet updatesSheet = UpdatesSheetHelper.requireUpdatesSheet(workbook);
+            Sheet movesSheet = MoveSheetHelper.findMovesSheet(workbook);
 
             AnimalNameHelper.validateUniqueNewAnimalNames(newCatSheet);
 
@@ -165,6 +168,15 @@ public class StandardShelterMaintDM {
                         rowIndex -> UpdatesWorkflow.updateExistingCat(
                                 driver, updatesSheet, rowIndex, workbook),
                         rowFailureRecovery);
+                if (movesSheet != null) {
+                    SpreadsheetRowHelper.processRows(
+                            movesSheet,
+                            workbook,
+                            workbookFile,
+                            rowIndex -> MoveWorkflow.hasData(movesSheet, rowIndex),
+                            rowIndex -> MoveWorkflow.moveExistingCat(driver, movesSheet, rowIndex),
+                            rowFailureRecovery);
+                }
                 SpreadsheetRowHelper.processRows(
                         procedureSheet,
                         workbook,

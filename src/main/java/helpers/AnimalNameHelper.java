@@ -101,10 +101,19 @@ public final class AnimalNameHelper {
             }
         }
         if (includeUpdatesSheet) {
-            Sheet updatesSheet = workbook.getSheet("Updates");
+            Sheet updatesSheet = workbook.getSheet(UpdatesSheetHelper.UPDATES_SHEET_NAME);
+            if (updatesSheet == null) {
+                updatesSheet = workbook.getSheet("Updates");
+            }
             if (updatesSheet != null) {
                 for (Row row : updatesSheet) {
                     changed |= replaceNameCell(row.getCell(0), replacements);
+                }
+            }
+            Sheet movesSheet = MoveSheetHelper.findMovesSheet(workbook);
+            if (movesSheet != null) {
+                for (Row row : movesSheet) {
+                    changed |= replaceNameListCell(row.getCell(0), replacements);
                 }
             }
         }

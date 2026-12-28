@@ -24,7 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class UpdatesSheetHelper {
-    private static final String UPDATES_SHEET_NAME = "Updates";
+    public static final String UPDATES_SHEET_NAME = "Existing Cat Updates";
+    private static final String LEGACY_UPDATES_SHEET_NAME = "Updates";
     private static final String VALIDATION_SHEET_NAME = "Updates Validation";
     private static final String[] HEADERS = {
             "Current Name",
@@ -66,8 +67,11 @@ public final class UpdatesSheetHelper {
     public static Sheet requireUpdatesSheet(Workbook workbook) {
         Sheet updatesSheet = workbook.getSheet(UPDATES_SHEET_NAME);
         if (updatesSheet == null) {
+            updatesSheet = workbook.getSheet(LEGACY_UPDATES_SHEET_NAME);
+        }
+        if (updatesSheet == null) {
             throw new IllegalStateException(
-                    "The workbook is missing its Updates sheet. Run "
+                    "The workbook is missing its Existing Cat Updates sheet. Run "
                             + "helpers.UpdatesSheetHelper to prepare the workbook template.");
         }
         return updatesSheet;

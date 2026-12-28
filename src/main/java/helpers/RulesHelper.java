@@ -1,6 +1,22 @@
 package helpers;
 
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
@@ -30,74 +46,76 @@ public final class RulesHelper {
                     "Short-Term Foster"));
 
     private static final List<Rule> RULES = Collections.unmodifiableList(Arrays.asList(
-            // Create a fresh Needed test on Check-In rather than relying on history, so returning
-            // cats are tested again. Use DOB for young kittens; without DOB, use two weeks.
             new Rule(
                     COMBO_DIAGNOSTIC_TEST,
-                    "Through 9 weeks: DOB + 9 weeks; older or no DOB: Check-In + 14 days.",
+                    "Shelter: 4+ months or unknown DOB = Check-In; <= 9 weeks = DOB + 9 weeks; > 9 weeks to < 4 months = Check-In + 14 days.",
                     "A date entered on the Diagnostics sheet replaces the calculated date.",
-                    "Applied to Check-Ins; same-run Given rows suppress auto-Needed."),
-            // Schedule the combined surgery/microchip procedure using the same age-based dates
-            // for new cats, unless staff are entering the component procedures separately.
+                    "Applied to shelter Check-Ins; same-run Given rows suppress auto-Needed."),
             new Rule(
                     COMBINED_SPAY_NEUTER_MICROCHIP_PROCEDURE,
-                    "New cats: through 9 weeks DOB + 9 weeks; older or no DOB: Check-In + 14 days.",
+                    "Shelter: 4+ months or unknown DOB = Check-In; <= 9 weeks = DOB + 9 weeks; > 9 weeks to < 4 months = Check-In + 14 days. TNR: <= 9 weeks = DOB + 9 weeks; older/unknown = Check-In + 14 days.",
                     "Medical Procedure date overrides; separate component rows suppress it.",
                     "Production enabled; demo label pending."),
-            // Schedule a kitten's first RCP at six weeks; adults and cats without DOB need
-            // an initial adult RCP two weeks after Check-In so they are not missed.
             new Rule(
                     "First RCP vaccination",
-                    "New cats under 6 months: RCP - kitten A at DOB + 6 weeks; otherwise RCP - adult initial at Check-In + 14 days.",
+                    "Shelter: under 6 months = RCP - kitten A at DOB + 6 weeks; 6+ months/unknown = RCP - adult initial at Check-In + 14 days. TNR: RCP - 1 year.",
                     "A date entered on Vaccinations replaces the calculated date; Given suppresses it.",
                     "Production enabled; demo vaccine labels/mappings are placeholders."),
-            // Use the current date when a status is supplied without a date so the status change
-            // is not left undated; preserve a spreadsheet date when staff provide one.
             new Rule(
                     "Status Change Date",
                     "Use the current date when a status is entered, except Awaiting Medical Clearance.",
                     "A date entered on New Intake - Add takes precedence.",
                     "Applied in demo and production; the UI excludes Awaiting Medical Clearance."),
             new Rule(
+                    "TNR Placeholder Overwrite",
+                    "In TNR New Intake - Add, overwrite/reset existing Placeholder* cats (regardless of location) before creating new cats.",
+                    "All profile fields/checkboxes are reset to match the row; Placeholder... is not kept in Aliases.",
+                    "Applied in TNR New Intake - Add only."),
+            new Rule(
+                    "TNR Check-In Halt on Failure",
+                    "If any New Intake - Check-In row fails in TNR, halt all remaining steps.",
+                    "No override; prevents Release Info from running before a failed Check-In.",
+                    "Applied in production TNR workflow."),
+            new Rule(
+                    "New Cat Microchip & TNR Tag Warnings",
+                    "Warn at end of run if microchip < 15 digits, or (TNR only) if tag number != '(Vet) (YY) (# year vax)' e.g. 'Vondra 26 - 1 year vax'.",
+                    "Entered values are still submitted; warnings print in the terminal.",
+                    "Microchip check in Shelter & TNR; tag format check in TNR only."),
+            new Rule(
                     "TNR Release Date",
                     "Date Released is one day after the matching Check-In date.",
                     "A manually entered date is accepted only when it matches the rule.",
                     "Applied to Release Info in the production TNR workflow."),
-            // Carry the stated surrender/return reason into the check-in record when no separate
-            // general comment is supplied, so the reason is not lost from the medical history.
             new Rule(
                     "Check-In General Comments",
                     "Copy Return Reason exactly when General Comments is blank.",
                     "A nonblank General Comments value takes precedence.",
                     "Applied in demo and production Check-In workflows."),
-            // Identify the data-collection process when no staff name is given, while retaining
-            // an explicitly entered name for attribution.
             new Rule(
                     "Checked-In By",
                     "Use Data Collection when the field is blank.",
                     "A name entered on New Intake - Check-In takes precedence.",
                     "Applied in demo and production Check-In workflows."),
-            // Validate existing records before entering medical or check-in data, so a similarly
-            // named cat outside the active shelter/foster population is not changed accidentally.
             new Rule(
                     "Existing Cat Location",
                     "Before other workflows update a cat, require an approved current/last location.",
                     "Check-In may accept With Adopter only for a valid returned-cat move.",
                     "Applied to existing-cat workflows; not applied when adding a New Animal."),
-            // Returned cats already have an iShelter record and need Check-In and a new Combo
-            // diagnostic only; require a valid destination and room before processing the return.
             new Rule(
                     "Returned Cat Check-In",
-                    "Use Check-In for existing cats whose Current/Last Location is With Adopter.",
+                    "Use Check-In for existing cats whose Current/Last Location is With Adopter, and ensure rtta is unchecked on their profile.",
                     "Move Requested, an approved destination, and a room are required.",
                     "No New Animal entry, surgery/microchip procedure, or automatic vaccination."),
-            // Preserve placeholder names as aliases when an existing cat is renamed, and update
-            // the remaining workbook assignments so later medical records reach the same cat.
             new Rule(
                     "Existing Cat Updates",
                     "Blank fields leave profile values unchanged; entered fields update the existing cat.",
                     "A new name preserves the current name in Aliases and increments on collision.",
-                    "Available in demo and production through the Updates sheet.")
+                    "Available in demo and production through the Existing Cat Updates sheet."),
+            new Rule(
+                    "Existing Cat Moves",
+                    "Runs after Existing Cat Updates; supports single or semicolon-separated mass moves for any active location except With Adopter or None.",
+                    "Date Moved cannot be in the future (same for Check-In); Moved By defaults to Data Collection; Sub-Location required for \"O\" Street Shelter.",
+                    "Available in demo and production through Existing Cat Moves; no auto medical rules.")
     ));
 
     private RulesHelper() {
@@ -291,11 +309,105 @@ public final class RulesHelper {
         printSeparator(output, widths);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
+        if (args.length > 0 && "--sync-workbooks".equals(args[0])) {
+            syncRulesTabInWorkbooks();
+            return;
+        }
         if (args.length > 0 && !"--list".equals(args[0])) {
-            throw new IllegalArgumentException("Usage: helpers.RulesHelper [--list]");
+            throw new IllegalArgumentException(
+                    "Usage: helpers.RulesHelper [--list | --sync-workbooks]");
         }
         printRules(System.out);
+    }
+
+    private static void syncRulesTabInWorkbooks() throws IOException {
+        File[] targets = {
+                new File("src/main/resources/DCWorkbook.xlsx"),
+                new File("src/main/resources/templates/DCWorkbook.xlsx"),
+                new File("src/main/resources/DCWorkbookDM.xlsx"),
+                new File("src/main/resources/TNRWorkbook.xlsx"),
+                new File("src/main/resources/templates/TNRWorkbook.xlsx"),
+                new File("src/main/resources/TNRWorkbookDM.xlsx")
+        };
+        for (File target : targets) {
+            SpreadsheetRowHelper.ensureWorkbookClosed(target);
+            try (FileInputStream in = new FileInputStream(target);
+                    Workbook workbook = new XSSFWorkbook(in)) {
+                writeRulesSheet(workbook);
+                writeWorkbook(workbook, target.toPath());
+            }
+            System.out.println("Updated Rules tab in " + target.getPath());
+        }
+    }
+
+    private static void writeRulesSheet(Workbook workbook) {
+        int instructionsIdx = workbook.getSheetIndex("Instructions");
+        if (instructionsIdx >= 0 && workbook.getSheet("Rules") == null) {
+            workbook.setSheetName(instructionsIdx, "Rules");
+        }
+        Sheet rulesSheet = workbook.getSheet("Rules");
+        if (rulesSheet == null) {
+            rulesSheet = workbook.createSheet("Rules");
+            workbook.setSheetOrder("Rules", 0);
+        }
+        for (int r = rulesSheet.getLastRowNum(); r >= 0; r--) {
+            Row existing = rulesSheet.getRow(r);
+            if (existing != null) {
+                rulesSheet.removeRow(existing);
+            }
+        }
+
+        CellStyle headerStyle = workbook.createCellStyle();
+        Font headerFont = workbook.createFont();
+        headerFont.setBold(true);
+        headerStyle.setFont(headerFont);
+        headerStyle.setWrapText(true);
+
+        CellStyle bodyStyle = workbook.createCellStyle();
+        bodyStyle.setWrapText(true);
+
+        String[] headers = { "Rule", "Default / When It Applies", "Spreadsheet Override", "Status" };
+        Row headerRow = rulesSheet.createRow(0);
+        for (int c = 0; c < headers.length; c++) {
+            Cell cell = headerRow.createCell(c);
+            cell.setCellValue(headers[c]);
+            cell.setCellStyle(headerStyle);
+        }
+
+        for (int i = 0; i < RULES.size(); i++) {
+            Row row = rulesSheet.createRow(i + 1);
+            String[] cols = RULES.get(i).asColumns();
+            for (int c = 0; c < cols.length; c++) {
+                Cell cell = row.createCell(c);
+                cell.setCellValue(cols[c]);
+                cell.setCellStyle(bodyStyle);
+            }
+        }
+
+        rulesSheet.createFreezePane(0, 1);
+        int[] widths = { 34, 60, 48, 46 };
+        for (int c = 0; c < widths.length; c++) {
+            rulesSheet.setColumnWidth(c, widths[c] * 256);
+        }
+    }
+
+    private static void writeWorkbook(Workbook workbook, Path workbookPath) throws IOException {
+        Path temporaryPath = Files.createTempFile(
+                workbookPath.getParent(), workbookPath.getFileName().toString(), ".tmp");
+        try {
+            try (OutputStream output = Files.newOutputStream(temporaryPath)) {
+                workbook.write(output);
+            }
+            try {
+                Files.move(temporaryPath, workbookPath,
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporaryPath, workbookPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporaryPath);
+        }
     }
 
     private static boolean isBlank(String value) {

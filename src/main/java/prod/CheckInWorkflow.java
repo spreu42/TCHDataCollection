@@ -86,6 +86,12 @@ public final class CheckInWorkflow {
         }
         Cell checkinDateCell = getCell(checkinSheet, rowIndex, 7);
         LocalDate checkinDate = checkinDateCell == null ? null : DateHelper.getCellValueAsDate(checkinDateCell);
+        if (checkinDate != null && checkinDate.isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException(
+                    "New Intake - Check-In row " + spreadsheetRow
+                            + " has a future Check-In date (" + checkinDate
+                            + "). Check-ins cannot happen as of a future date.");
+        }
         String checker = RulesHelper.checkedInBy(
                 getCellValueAsString(getCell(checkinSheet, rowIndex, 8)));
         String sheltAnCounts = getCellValueAsString(getCell(checkinSheet, rowIndex, 9));

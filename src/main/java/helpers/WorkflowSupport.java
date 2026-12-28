@@ -121,7 +121,12 @@ public final class WorkflowSupport {
 
     public static String openAnimalFromCheckInSearch(
             WebDriver driver, String animalName, String sourceCell) {
-        return openAnimalFromSearch(driver, animalName, sourceCell, true, false);
+        return openAnimalFromSearch(driver, animalName, sourceCell, true, false, false);
+    }
+
+    public static String openAnimalForMove(
+            WebDriver driver, String animalName, String sourceCell) {
+        return openAnimalFromSearch(driver, animalName, sourceCell, false, false, true);
     }
 
     private static String openAnimalFromSearch(
@@ -130,6 +135,17 @@ public final class WorkflowSupport {
             String sourceCell,
             boolean checkInSearch,
             boolean allowNoneLocation) {
+        return openAnimalFromSearch(
+                driver, animalName, sourceCell, checkInSearch, allowNoneLocation, false);
+    }
+
+    private static String openAnimalFromSearch(
+            WebDriver driver,
+            String animalName,
+            String sourceCell,
+            boolean checkInSearch,
+            boolean allowNoneLocation,
+            boolean allowAnyActiveMoveLocation) {
         String normalizedName = animalName == null ? "" : animalName.trim();
         if (normalizedName.isEmpty()) {
             throw new IllegalArgumentException("Animal name is blank in " + sourceCell + ".");
@@ -174,10 +190,15 @@ public final class WorkflowSupport {
         boolean newlyAddedBlankLocationOnCheckIn = checkInSearch
                 && (trimmedLocation.isEmpty() || "None".equalsIgnoreCase(trimmedLocation));
         boolean tnrNoneLocation = allowNoneLocation && "None".equalsIgnoreCase(trimmedLocation);
+        boolean validMoveLocation = allowAnyActiveMoveLocation
+                && !trimmedLocation.isEmpty()
+                && !"None".equalsIgnoreCase(trimmedLocation)
+                && !RulesHelper.isReturnedCatLocation(currentLocation);
         if (!approvedLocation
                 && !returnedCatOnCheckIn
                 && !newlyAddedBlankLocationOnCheckIn
-                && !tnrNoneLocation) {
+                && !tnrNoneLocation
+                && !validMoveLocation) {
             String displayedLocation = currentLocation == null || currentLocation.trim().isEmpty()
                     ? "<blank>"
                     : currentLocation.trim();

@@ -19,12 +19,15 @@ This guide covers the **Run DC Workbook** (`StandardShelterMaint`) shelter workf
    - **Caretaker/person lookup**: If a person name (such as `Brought in By`, `Previous Owner`, or `Currently With`) is not found in iShelters' autocomplete suggestions, the terminal logs `[Check-In] '<Name>' was not found as an existing caretaker/person in iShelters (<Field>). Check the spelling or add them on 'Add New Person'.`
    - **Checked-In By**: Defaults to `Data Collection` when blank.
    - **General Comments**: Copies Return/Surrender Reason when blank.
-4. **Updates** — Applies nonblank updates to existing cats (and renames, preserving the old name in `Aliases` separated by `; `).
-5. **Medical Procedure**
-6. **Vaccination** (`Vaccinations`)
-7. **Diagnostics**
-8. **Medical Check-Up**
-9. **Prescriptions** (consecutive prescriptions for the same cat reuse its current history page; `Route` is required by iShelters, e.g., `Topical` for flea treatments).
+4. **Existing Cat Updates** — Applies nonblank updates to existing cats (and renames, preserving the old name in `Aliases` separated by `; `).
+5. **Existing Cat Moves** — Creates a new movement record (`Movement History` → `Add a Movement`) for one cat or a semicolon-separated list of cats (mass moves, e.g., `Kitten1; Kitten2; Kitten3`) whose Current/Last Location is not `With Adopter`, `None`, or blank.
+   - Does **not** trigger automatic procedure, vaccine, or diagnostic rules.
+   - `Date Moved` (cannot be in the future—same for `New Intake - Check-In`), `Moved By` (defaults to `Data Collection`), and `Location` are required; `Sub-Location` is required when `Location` is `"O" Street Shelter` and optional when `Location` is `Other  Vet`. `Currently With`, `General Comments`, and `Hidden Comments` are optional.
+6. **Medical Procedure**
+7. **Vaccination** (`Vaccinations`)
+8. **Diagnostics**
+9. **Medical Check-Up**
+10. **Prescriptions** (consecutive prescriptions for the same cat reuse its current history page; `Route` is required by iShelters, e.g., `Topical` for flea treatments).
 
 ---
 

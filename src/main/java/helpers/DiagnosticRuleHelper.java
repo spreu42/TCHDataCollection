@@ -56,6 +56,11 @@ public final class DiagnosticRuleHelper {
                     WorkflowSupport.getCell(checkInSheet, rowIndex, CHECK_IN_DATE_COLUMN));
             if (checkInDate == null) {
                 checkInDate = currentDate;
+            } else if (checkInDate.isAfter(currentDate)) {
+                throw new IllegalArgumentException(
+                        "New Intake - Check-In row " + (rowIndex + 1)
+                                + " has a future Check-In date (" + checkInDate
+                                + "). Check-ins cannot happen as of a future date.");
             }
 
             for (String enteredName : catNames.split(";")) {
