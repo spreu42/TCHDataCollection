@@ -710,8 +710,8 @@ public final class WeighDayWorkflow {
 
         WeightRecord doseWeight = previousWeighDayWeight;
         if (cat.latestMedicalWeight != null
-                && (previousWeighDay == null
-                        || cat.latestMedicalWeight.date.isAfter(previousWeighDay))) {
+                && (previousWeighDayWeight == null
+                        || cat.latestMedicalWeight.date.isAfter(previousWeighDayWeight.date))) {
             doseWeight = cat.latestMedicalWeight;
         }
         if (doseWeight == null) {
@@ -1231,7 +1231,8 @@ public final class WeighDayWorkflow {
         sortRosterRows(roster, FIRST_DATA_ROW, lastRosterRow, codeColumn,
                 header.getLastCellNum(), formatter, cats);
 
-        expandSummaryMerges(roster, header.getLastCellNum() - 1);
+        unmergeTopRows(roster, 2);
+        roster.createFreezePane(2, FIRST_DATA_ROW);
         roster.setAutoFilter(new CellRangeAddress(
                 FIRST_DATA_ROW - 1,
                 Math.max(FIRST_DATA_ROW - 1, lastRosterRow),
@@ -1857,19 +1858,18 @@ public final class WeighDayWorkflow {
             trending.setColumnHidden(weightCols.get(i), i < hideBefore);
         }
 
-        // Expand row 0 banner merge to Notes column
-        for (int i = trending.getNumMergedRegions() - 1; i >= 0; i--) {
-            CellRangeAddress mr = trending.getMergedRegion(i);
-            if (mr.getFirstRow() == 0 && mr.getLastRow() == 0 && mr.getFirstColumn() == 0) {
-                trending.removeMergedRegion(i);
-                trending.addMergedRegion(new CellRangeAddress(0, 0, 0, notesCol));
-            }
-        }
+        // Unmerge rows 1-3 so columns A & B can be frozen cleanly
+        unmergeTopRows(trending, 2);
+        trending.createFreezePane(2, TRENDING_FIRST_DATA_ROW);
 
         Map<String, Integer> blueRowByCode = mapRowIndexByCode(blueSheet);
         Map<String, Integer> purpleRowByCode = mapRowIndexByCode(purpleSheet);
         Map<String, Integer> blueWeightCols = mapWeightColsByHeader(blueSheet);
         Map<String, Integer> purpleWeightCols = mapWeightColsByHeader(purpleSheet);
+        int blueCodeCol = findHeaderColumn(blueSheet.getRow(FIRST_DATA_ROW - 1), "Code");
+        int purpleCodeCol = findHeaderColumn(purpleSheet.getRow(FIRST_DATA_ROW - 1), "Code");
+        int blueMaxRow = Math.max(blueSheet.getLastRowNum() + 100, 500);
+        int purpleMaxRow = Math.max(purpleSheet.getLastRowNum() + 100, 500);
         int blueNotesCol = findOptionalHeaderColumn(blueSheet.getRow(FIRST_DATA_ROW - 1), "Notes");
         int purpleNotesCol = findOptionalHeaderColumn(purpleSheet.getRow(FIRST_DATA_ROW - 1), "Notes");
         int blueOtherWeightCol = findOptionalHeaderColumn(
@@ -1914,25 +1914,37 @@ public final class WeighDayWorkflow {
             Map<String, Integer> sourceWeightCols = isPurple ? purpleWeightCols : blueWeightCols;
             int sourceNotesCol = isPurple ? purpleNotesCol : blueNotesCol;
             int sourceOtherWeightCol = isPurple ? purpleOtherWeightCol : blueOtherWeightCol;
+            String sourceCodeColLetter = CellReference.convertNumToColString(
+                    isPurple ? purpleCodeCol : blueCodeCol);
+            int sourceStartExcelRow = FIRST_DATA_ROW + 1;
+            int sourceEndExcelRow = isPurple ? purpleMaxRow : blueMaxRow;
+            int trendingExcelRow = rowIndex + 1;
+            String trendingCodeRef = "$" + CellReference.convertNumToColString(codeCol) + trendingExcelRow;
+            String matchRange = "'" + sourceSheetName + "'!$" + sourceCodeColLetter + "$"
+                    + sourceStartExcelRow + ":$" + sourceCodeColLetter + "$" + sourceEndExcelRow;
 
             if (sourceRowIdx != null) {
-                int excelRow = sourceRowIdx + 1;
                 for (int wCol : weightCols) {
                     String wHeader = readText(header.getCell(wCol));
                     Integer srcCol = sourceWeightCols.get(wHeader);
                     boolean isCurrentWeight = wCol == currentWeightCol;
                     if (srcCol != null) {
                         String colLetter = CellReference.convertNumToColString(srcCol);
-                        String ref = "'" + sourceSheetName + "'!" + colLetter + excelRow;
+                        String valueRange = "'" + sourceSheetName + "'!" + colLetter + "$"
+                                + sourceStartExcelRow + ":" + colLetter + "$" + sourceEndExcelRow;
+                        String lookup = "INDEX(" + valueRange + ",MATCH(" + trendingCodeRef + ","
+                                + matchRange + ",0))";
                         Cell cell = row.getCell(wCol);
                         if (cell == null) {
                             cell = row.createCell(wCol);
                         }
                         if (isCurrentWeight) {
-                            cell.setCellFormula("IF(" + ref + "=\"\",\"\"," + ref + ")");
+                            cell.setCellFormula(
+                                    "IFERROR(IF(" + lookup + "=\"\",\"\"," + lookup + "),\"\")");
                         } else {
                             cell.setCellFormula(
-                                    "IF(OR(" + ref + "=\"\"," + ref + "=\"x\"),\"NA\"," + ref + ")");
+                                    "IFERROR(IF(OR(" + lookup + "=\"\"," + lookup
+                                            + "=\"x\"),\"NA\"," + lookup + "),\"NA\")");
                         }
                     } else if (!isCurrentWeight) {
                         setText(row, wCol, "NA");
@@ -1941,12 +1953,16 @@ public final class WeighDayWorkflow {
                 if (otherWeightCol >= 0) {
                     if (sourceOtherWeightCol >= 0) {
                         String colLetter = CellReference.convertNumToColString(sourceOtherWeightCol);
-                        String ref = "'" + sourceSheetName + "'!" + colLetter + excelRow;
+                        String valueRange = "'" + sourceSheetName + "'!" + colLetter + "$"
+                                + sourceStartExcelRow + ":" + colLetter + "$" + sourceEndExcelRow;
+                        String lookup = "INDEX(" + valueRange + ",MATCH(" + trendingCodeRef + ","
+                                + matchRange + ",0))";
                         Cell cell = row.getCell(otherWeightCol);
                         if (cell == null) {
                             cell = row.createCell(otherWeightCol);
                         }
-                        cell.setCellFormula("IF(" + ref + "=\"\",\"NA\"," + ref + ")");
+                        cell.setCellFormula(
+                                "IFERROR(IF(" + lookup + "=\"\",\"NA\"," + lookup + "),\"NA\")");
                     } else {
                         setText(row, otherWeightCol, "NA");
                     }
@@ -2192,14 +2208,11 @@ public final class WeighDayWorkflow {
         cell.setCellStyle(style);
     }
 
-    private static void expandSummaryMerges(Sheet sheet, int lastColumn) {
+    private static void unmergeTopRows(Sheet sheet, int maxRowIndex) {
         for (int index = sheet.getNumMergedRegions() - 1; index >= 0; index--) {
             CellRangeAddress merged = sheet.getMergedRegion(index);
-            if (merged.getFirstRow() <= 2 && merged.getFirstRow() == merged.getLastRow()
-                    && merged.getFirstColumn() == 0 && merged.getLastColumn() < lastColumn) {
+            if (merged.getFirstRow() <= maxRowIndex) {
                 sheet.removeMergedRegion(index);
-                sheet.addMergedRegion(new CellRangeAddress(
-                        merged.getFirstRow(), merged.getLastRow(), 0, lastColumn));
             }
         }
     }
