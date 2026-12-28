@@ -38,7 +38,8 @@ public final class MoveSheetHelper {
     private static final int VALIDATION_ROWS = 1000;
 
     private static final String[] HEADERS = {
-            "Cat Name",
+            "# of Cats",
+            "Cat Name(s) (separate by ';')",
             "Currently With",
             "Date Moved",
             "Moved By",
@@ -281,7 +282,7 @@ public final class MoveSheetHelper {
                 cell = headerRow.createCell(c);
             }
             cell.setCellValue(HEADERS[c]);
-            boolean isOptionalHeader = c == 1 || c == 5 || c == 6 || c == 7;
+            boolean isOptionalHeader = c == 2 || c == 6 || c == 7 || c == 8;
             CellStyle style = isOptionalHeader ? optionalHeaderStyle : requiredHeaderStyle;
             if (style != null) {
                 cell.setCellStyle(style);
@@ -290,7 +291,7 @@ public final class MoveSheetHelper {
         if (movesSheet.getPaneInformation() == null) {
             movesSheet.createFreezePane(0, 1);
         }
-        int[] widths = { 26, 26, 22, 26, 30, 22, 36, 36 };
+        int[] widths = { 12, 34, 26, 22, 26, 30, 22, 36, 36 };
         for (int c = 0; c < widths.length; c++) {
             movesSheet.setColumnWidth(c, widths[c] * 256);
         }
@@ -299,7 +300,7 @@ public final class MoveSheetHelper {
         if (newAnimalSheet != null && newAnimalSheet.getRow(1) != null) {
             Cell dateTemplate = newAnimalSheet.getRow(1).getCell(9);
             if (dateTemplate != null) {
-                movesSheet.setDefaultColumnStyle(2, dateTemplate.getCellStyle());
+                movesSheet.setDefaultColumnStyle(3, dateTemplate.getCellStyle());
             }
         }
 
@@ -308,10 +309,11 @@ public final class MoveSheetHelper {
             xssfMoves.getCTWorksheet().unsetDataValidations();
         }
         addTextRequiredValidation(movesSheet, 0);
-        addDateValidation(movesSheet, 2);
-        addListValidation(movesSheet, 3, "MoveMovedBy");
-        addListValidation(movesSheet, 4, "MoveLocation");
-        addListValidation(movesSheet, 5, "MoveSubLocation");
+        addTextRequiredValidation(movesSheet, 1);
+        addDateValidation(movesSheet, 3);
+        addListValidation(movesSheet, 4, "MoveMovedBy");
+        addListValidation(movesSheet, 5, "MoveLocation");
+        addListValidation(movesSheet, 6, "MoveSubLocation");
         removeFormattingOnlyRows(movesSheet);
     }
 

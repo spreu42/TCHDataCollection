@@ -13,8 +13,9 @@ import org.openqa.selenium.support.ui.WebDriverWait;
 
 import java.time.Duration;
 import java.time.LocalDate;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class UpdatesWorkflow {
     private static final int CURRENT_NAME_COLUMN = 0;
@@ -26,9 +27,12 @@ public final class UpdatesWorkflow {
     private static final int STATUS_DATE_COLUMN = 6;
     private static final int READY_TO_ADOPT_COLUMN = 7;
     private static final int DISPLAY_ON_WEB_COLUMN = 8;
-    private static final int CHANGE_PRESCRIPTION_COLUMN = 9;
-    private static final int END_PRESCRIPTION_COLUMN = 10;
-    private static final int PRESCRIPTION_CHANGE_DATE_COLUMN = 11;
+    private static final int DISTINCTIVE_FEATURES_COLUMN = 9;
+    private static final int GENERAL_COMMENTS_COLUMN = 10;
+    private static final int HIDDEN_COMMENTS_COLUMN = 11;
+    private static final int CHANGE_PRESCRIPTION_COLUMN = 12;
+    private static final int END_PRESCRIPTION_COLUMN = 13;
+    private static final int PRESCRIPTION_CHANGE_DATE_COLUMN = 14;
     private static final String ALIAS_SEPARATOR = "; ";
 
     private UpdatesWorkflow() {
@@ -127,6 +131,9 @@ public final class UpdatesWorkflow {
 
             selectOptionalValue(driver, "g", getValue(updatesSheet, rowIndex, GENDER_COLUMN));
             selectOptionalValue(driver, "pc", getValue(updatesSheet, rowIndex, COLOR_COLUMN));
+            setOptionalFieldText(driver, "df", getValue(updatesSheet, rowIndex, DISTINCTIVE_FEATURES_COLUMN));
+            setOptionalFieldText(driver, "gc", getValue(updatesSheet, rowIndex, GENERAL_COMMENTS_COLUMN));
+            setOptionalFieldText(driver, "hc", getValue(updatesSheet, rowIndex, HIDDEN_COMMENTS_COLUMN));
 
             WebElement profileForm = findProfileForm(nameField, sourceCell);
             WebElement submitButton = findProfileSubmitButton(profileForm, sourceCell);
@@ -137,9 +144,16 @@ public final class UpdatesWorkflow {
             WorkflowSupport.waitForFormSubmission(
                     driver, submitButton, formUrl, "Updates", rowIndex + 1, "Submit");
 
-            if (!profileName.equals(assignedName)) {
+            Map<String, String> nameReplacements = new LinkedHashMap<>();
+            if (!profileName.equalsIgnoreCase(assignedName)) {
+                nameReplacements.put(profileName, assignedName);
+            }
+            if (!requestedName.isEmpty() && !requestedName.equalsIgnoreCase(assignedName)) {
+                nameReplacements.put(requestedName, assignedName);
+            }
+            if (!nameReplacements.isEmpty()) {
                 AnimalNameHelper.replaceExistingAnimalNameAssignments(
-                        workbook, Collections.singletonMap(profileName, assignedName));
+                        workbook, nameReplacements);
             }
         }
 
@@ -227,7 +241,7 @@ public final class UpdatesWorkflow {
 
     private static boolean hasProfileUpdateValue(Sheet sheet, int rowIndex) {
         for (int columnIndex = NEW_NAME_COLUMN;
-                columnIndex <= DISPLAY_ON_WEB_COLUMN;
+                columnIndex <= HIDDEN_COMMENTS_COLUMN;
                 columnIndex++) {
             if (!getValue(sheet, rowIndex, columnIndex).trim().isEmpty()) {
                 return true;
@@ -305,6 +319,15 @@ public final class UpdatesWorkflow {
 
     private static void selectOptionalValue(WebDriver driver, String fieldName, String value) {
         FormHelper.selectOptionalDropdown(driver, fieldName, value);
+    }
+
+    private static void setOptionalFieldText(WebDriver driver, String fieldName, String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return;
+        }
+        WebElement field = driver.findElement(By.name(fieldName));
+        field.clear();
+        field.sendKeys(value);
     }
 
     private static void setOptionalCheckbox(

@@ -22,17 +22,13 @@ The app reads your iShelters login from environment variables and never stores p
 
 ### Windows (PC)
 
-1. Press the **Windows** key, type **Environment Variables**, and open **Edit the system environment variables** (or **Edit environment variables for your account**).
-2. Click **Environment Variables...**.
-3. Under **User variables**, click **New...**:
-   - Variable name: `USER_PROD`
-   - Variable value: your iShelters username/email
-   - Click **OK**.
-4. Click **New...** again:
-   - Variable name: `PASS_PROD`
-   - Variable value: your iShelters password
-   - Click **OK**.
-5. Click **OK** to close the Environment Variables window, then restart any open terminals or the **TCH Data Collection** app so it picks up the new values.
+1. Press the **Windows** key, type **cmd** (or **PowerShell**), and open **Command Prompt** (or **Windows PowerShell**).
+2. Run `setx` to save your iShelters username and password permanently:
+   ```bat
+   setx USER_PROD "your_ishelters_username"
+   setx PASS_PROD "your_ishelters_password"
+   ```
+3. Close the Command Prompt/PowerShell window and restart **TCH Data Collection** (or any IDE/terminal) so it picks up the new values.
 
 *(This is permanent on your Windows account and only needs to be repeated if your credentials change.)*
 

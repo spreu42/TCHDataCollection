@@ -113,7 +113,7 @@ public final class AnimalNameHelper {
             Sheet movesSheet = MoveSheetHelper.findMovesSheet(workbook);
             if (movesSheet != null) {
                 for (Row row : movesSheet) {
-                    changed |= replaceNameListCell(row.getCell(0), replacements);
+                    changed |= replaceNameListCell(row.getCell(1), replacements);
                 }
             }
         }

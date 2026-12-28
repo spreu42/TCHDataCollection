@@ -121,6 +121,7 @@ public final class WeighDayWorkflow {
         List<ExportedWeight> weightsToExport = new ArrayList<>();
         List<ExportedPrescription> prescriptionsToExport = new ArrayList<>();
         LocalDate weighDayDate;
+        FleaProduct latestProduct;
 
         try (FileInputStream wdIn = new FileInputStream(weighDayWorkbookPath.toFile());
                 Workbook wdWorkbook = new XSSFWorkbook(wdIn)) {
@@ -135,6 +136,7 @@ public final class WeighDayWorkflow {
                         "The Blue-Green-Q and Purple tabs do not have matching weigh-day dates.");
             }
             weighDayDate = blue.latestWeighDay;
+            latestProduct = blue.latestGroup.product;
 
             collectExportRows(wdWorkbook.getSheet(BLUE_ROSTER_SHEET), blue.latestGroup,
                     weightsToExport, prescriptionsToExport);
@@ -193,6 +195,7 @@ public final class WeighDayWorkflow {
             writeWorkbook(workbook, dcWorkbookPath);
         }
 
+        WeighDayHistoryStore.recordWeighDay(weighDayDate, latestProduct);
         return new MigrationResult(
                 weightsToExport.size(), prescriptionsToExport.size(), weighDayDate);
     }
@@ -458,8 +461,8 @@ public final class WeighDayWorkflow {
         }
 
         Comparator<CatRecord> byLocation = Comparator
-                .comparing((CatRecord cat) -> cat.location, String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(cat -> cat.name, String.CASE_INSENSITIVE_ORDER);
+                .comparing((CatRecord cat) -> cat.location, WeighDayWorkflow::compareNatural)
+                .thenComparing(cat -> cat.name, WeighDayWorkflow::compareNatural);
         blueCats.sort(byLocation);
         purpleCats.sort(byLocation);
 
@@ -469,6 +472,45 @@ public final class WeighDayWorkflow {
                 + PURPLE_ROSTER_SHEET + " (" + purpleCats.size() + " cats); "
                 + runPlan.product.label + " treatment group for "
                 + weighDay.format(DISPLAY_DATE_FORMAT));
+    }
+
+    private static int compareNatural(String a, String b) {
+        String s1 = a == null ? "" : a;
+        String s2 = b == null ? "" : b;
+        int i = 0;
+        int j = 0;
+        while (i < s1.length() && j < s2.length()) {
+            char c1 = s1.charAt(i);
+            char c2 = s2.charAt(j);
+            if (Character.isDigit(c1) && Character.isDigit(c2)) {
+                int start1 = i;
+                while (i < s1.length() && Character.isDigit(s1.charAt(i))) {
+                    i++;
+                }
+                int start2 = j;
+                while (j < s2.length() && Character.isDigit(s2.charAt(j))) {
+                    j++;
+                }
+                String num1 = s1.substring(start1, i).replaceFirst("^0+(?!$)", "");
+                String num2 = s2.substring(start2, j).replaceFirst("^0+(?!$)", "");
+                int cmp = Integer.compare(num1.length(), num2.length());
+                if (cmp == 0) {
+                    cmp = num1.compareTo(num2);
+                }
+                if (cmp != 0) {
+                    return cmp;
+                }
+            } else {
+                int cmp = Character.compare(
+                        Character.toLowerCase(c1), Character.toLowerCase(c2));
+                if (cmp != 0) {
+                    return cmp;
+                }
+                i++;
+                j++;
+            }
+        }
+        return Integer.compare(s1.length() - i, s2.length() - j);
     }
 
     private static void populateCatHistory(
@@ -855,6 +897,12 @@ public final class WeighDayWorkflow {
                 FleaProduct previousProduct = blue.latestGroup == null
                         ? null
                         : blue.latestGroup.product;
+                Map.Entry<LocalDate, FleaProduct> recordedPrior =
+                        WeighDayHistoryStore.loadHistory().floorEntry(weighDay.minusDays(1));
+                if (recordedPrior != null && (blue.latestWeighDay == null
+                        || !recordedPrior.getKey().isBefore(blue.latestWeighDay))) {
+                    previousProduct = recordedPrior.getValue();
+                }
                 product = previousProduct == null
                         ? FleaProduct.ADVANTAGE
                         : previousProduct.alternating();
@@ -1112,6 +1160,32 @@ public final class WeighDayWorkflow {
         int nextRowIndex = compactRosterRows(roster, FIRST_DATA_ROW, previousLastRow,
                 codeColumn, formatter, existingRows);
 
+        java.util.NavigableMap<LocalDate, FleaProduct> recordedHistory =
+                WeighDayHistoryStore.loadHistory();
+        for (Map.Entry<LocalDate, FleaProduct> entry : recordedHistory.entrySet()) {
+            LocalDate histDate = entry.getKey();
+            if (!histDate.isBefore(runPlan.weighDay) || sheetPlan.weighDayDates.contains(histDate)) {
+                continue;
+            }
+            int fallbackInsert = sheetPlan.otherWeightColumn >= 0
+                    ? sheetPlan.otherWeightColumn
+                    : recommendedDoseColumn;
+            int insertAt = findChronologicalInsertColumn(sheetPlan.groups, histDate, fallbackInsert);
+            shiftColumnsRight(roster, insertAt, 2);
+            recommendedDoseColumn += 2;
+            if (notesColumn >= insertAt) {
+                notesColumn += 2;
+            }
+            if (sheetPlan.otherWeightColumn >= insertAt) {
+                sheetPlan.otherWeightColumn += 2;
+            }
+            shiftTreatmentGroupColumns(sheetPlan.groups, insertAt, 2);
+            TreatmentGroup histGroup = insertTreatmentGroup(
+                    roster, header, insertAt, histDate, entry.getValue());
+            sheetPlan.groups.add(histGroup);
+            sheetPlan.weighDayDates.add(histDate);
+        }
+
         if (sheetPlan.otherWeightColumn < 0) {
             int insertAt = recommendedDoseColumn;
             shiftColumnsRight(roster, insertAt, 1);
@@ -1135,8 +1209,8 @@ public final class WeighDayWorkflow {
             group = insertTreatmentGroup(roster, header, insertAt, runPlan.weighDay, runPlan.product);
             sheetPlan.runGroup = group;
             sheetPlan.groups.add(group);
-            hideOlderWeighDayGroups(roster, sheetPlan.groups);
         }
+        hideOlderWeighDayGroups(roster, sheetPlan.groups);
         group.otherWeightColumn = sheetPlan.otherWeightColumn;
         Map<Character, Font> locationFonts = createLocationFonts(workbook);
         Map<String, CellStyle> locationStyles = new LinkedHashMap<>();
@@ -1233,6 +1307,24 @@ public final class WeighDayWorkflow {
 
         unmergeTopRows(roster, 2);
         roster.createFreezePane(2, FIRST_DATA_ROW);
+        for (TreatmentGroup g : sheetPlan.groups) {
+            if (g.weightColumn >= 0) {
+                roster.setColumnWidth(g.weightColumn, 11 * 256);
+            }
+            if (g.treatmentColumn >= 0) {
+                roster.setColumnWidth(g.treatmentColumn, 11 * 256);
+            }
+        }
+        if (group.otherWeightColumn >= 0) {
+            roster.setColumnWidth(group.otherWeightColumn, 20 * 256);
+        }
+        if (recommendedDoseColumn >= 0) {
+            roster.setColumnWidth(recommendedDoseColumn, 13 * 256);
+        }
+        if (notesColumn >= 0) {
+            roster.setColumnWidth(notesColumn, 30 * 256);
+            disableWrapForColumn(workbook, roster, notesColumn, FIRST_DATA_ROW - 1, lastRosterRow);
+        }
         roster.setAutoFilter(new CellRangeAddress(
                 FIRST_DATA_ROW - 1,
                 Math.max(FIRST_DATA_ROW - 1, lastRosterRow),
@@ -1495,6 +1587,8 @@ public final class WeighDayWorkflow {
                 blueRoomCount, greenRoomCount, qRoomCount, doseSentence);
         writePurpleSummaryRow(workbook, purpleSheet, totalCats, dateText,
                 purpleCats.size(), doseSentence);
+        formatTopRowsLeftNoWrap(workbook, blueSheet, 2);
+        formatTopRowsLeftNoWrap(workbook, purpleSheet, 2);
     }
 
     private static void writeDosageGuideRow(Sheet sheet) {
@@ -1665,9 +1759,61 @@ public final class WeighDayWorkflow {
     private static void applySummaryRowStyle(Workbook workbook, Row row, Cell cell) {
         CellStyle summaryStyle = workbook.createCellStyle();
         summaryStyle.cloneStyleFrom(cell.getCellStyle());
-        summaryStyle.setWrapText(true);
+        summaryStyle.setWrapText(false);
+        summaryStyle.setAlignment(HorizontalAlignment.LEFT);
         cell.setCellStyle(summaryStyle);
-        row.setHeightInPoints(Math.max(row.getHeightInPoints(), 30f));
+    }
+
+    private static void formatTopRowsLeftNoWrap(Workbook workbook, Sheet sheet, int maxRowIndex) {
+        if (sheet == null) {
+            return;
+        }
+        Map<Short, CellStyle> styleCache = new LinkedHashMap<>();
+        for (int r = 0; r <= maxRowIndex; r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            for (Cell cell : row) {
+                short origIdx = cell.getCellStyle().getIndex();
+                CellStyle updated = styleCache.get(origIdx);
+                if (updated == null) {
+                    updated = workbook.createCellStyle();
+                    updated.cloneStyleFrom(cell.getCellStyle());
+                    updated.setWrapText(false);
+                    updated.setAlignment(HorizontalAlignment.LEFT);
+                    styleCache.put(origIdx, updated);
+                }
+                cell.setCellStyle(updated);
+            }
+        }
+    }
+
+    private static void disableWrapForColumn(
+            Workbook workbook, Sheet sheet, int column, int startRow, int endRow) {
+        if (column < 0) {
+            return;
+        }
+        Map<Short, CellStyle> styleCache = new LinkedHashMap<>();
+        for (int r = startRow; r <= endRow; r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            Cell cell = row.getCell(column);
+            if (cell == null) {
+                continue;
+            }
+            short origIdx = cell.getCellStyle().getIndex();
+            CellStyle updated = styleCache.get(origIdx);
+            if (updated == null) {
+                updated = workbook.createCellStyle();
+                updated.cloneStyleFrom(cell.getCellStyle());
+                updated.setWrapText(false);
+                styleCache.put(origIdx, updated);
+            }
+            cell.setCellStyle(updated);
+        }
     }
 
     private static final class SheetStats {
@@ -1765,6 +1911,36 @@ public final class WeighDayWorkflow {
         cell.setCellStyle(style);
     }
 
+    private static int findChronologicalInsertColumn(
+            List<TreatmentGroup> groups, LocalDate targetDate, int fallbackColumn) {
+        List<TreatmentGroup> sorted = new ArrayList<>(groups);
+        sorted.sort(Comparator.comparing(g -> g.date));
+        for (TreatmentGroup g : sorted) {
+            if (g.date.isAfter(targetDate) && g.weightColumn >= 0) {
+                return Math.min(g.weightColumn, fallbackColumn);
+            }
+        }
+        return fallbackColumn;
+    }
+
+    private static void shiftTreatmentGroupColumns(
+            List<TreatmentGroup> groups, int startColumn, int shiftBy) {
+        for (int i = 0; i < groups.size(); i++) {
+            TreatmentGroup g = groups.get(i);
+            int wCol = g.weightColumn >= startColumn ? g.weightColumn + shiftBy : g.weightColumn;
+            int oCol = g.otherWeightColumn >= startColumn
+                    ? g.otherWeightColumn + shiftBy
+                    : g.otherWeightColumn;
+            int tCol = g.treatmentColumn >= startColumn
+                    ? g.treatmentColumn + shiftBy
+                    : g.treatmentColumn;
+            if (wCol != g.weightColumn || oCol != g.otherWeightColumn || tCol != g.treatmentColumn) {
+                TreatmentGroup updated = new TreatmentGroup(g.date, wCol, oCol, tCol, g.product);
+                groups.set(i, updated);
+            }
+        }
+    }
+
     private static void hideOlderWeighDayGroups(Sheet sheet, List<TreatmentGroup> groups) {
         List<TreatmentGroup> sorted = new ArrayList<>(groups);
         sorted.sort(Comparator.comparing(g -> g.date));
@@ -1836,6 +2012,38 @@ public final class WeighDayWorkflow {
             otherWeightCol = insertAt;
         }
         trending.setColumnHidden(otherWeightCol, false);
+
+        java.util.NavigableMap<LocalDate, FleaProduct> recordedHistory =
+                WeighDayHistoryStore.loadHistory();
+        for (Map.Entry<LocalDate, FleaProduct> entry : recordedHistory.entrySet()) {
+            LocalDate histDate = entry.getKey();
+            if (!histDate.isBefore(runPlan.weighDay)) {
+                continue;
+            }
+            String histHeader = histDate.format(HEADER_DATE_FORMAT) + " Weight";
+            if (findOptionalHeaderColumn(header, histHeader) >= 0) {
+                continue;
+            }
+            int boundary = otherWeightCol >= 0 ? otherWeightCol : notesCol;
+            int insertAt = boundary;
+            for (int c = 0; c < header.getLastCellNum(); c++) {
+                LocalDate colDate = parseWeightHeader(readText(header.getCell(c)));
+                if (colDate != null && colDate.isAfter(histDate)) {
+                    insertAt = Math.min(c, boundary);
+                    break;
+                }
+            }
+            shiftColumnsRightFromRow(trending, TRENDING_HEADER_ROW, insertAt, 1);
+            notesCol += 1;
+            if (otherWeightCol >= insertAt) {
+                otherWeightCol += 1;
+            }
+            if (currentWeightCol >= insertAt) {
+                currentWeightCol += 1;
+            }
+            CellStyle headerStyle = header.getCell(Math.max(0, insertAt - 1)).getCellStyle();
+            createHeaderCell(header, insertAt, histHeader, headerStyle);
+        }
 
         // Keep 3 historical weights + 1 current weight column visible (4 total)
         List<Integer> weightCols = new ArrayList<>();
@@ -1979,6 +2187,17 @@ public final class WeighDayWorkflow {
         }
 
         int lastRow = Math.max(TRENDING_HEADER_ROW, rowIndex - 1);
+        for (int wCol : weightCols) {
+            trending.setColumnWidth(wCol, 11 * 256);
+        }
+        if (otherWeightCol >= 0) {
+            trending.setColumnWidth(otherWeightCol, 20 * 256);
+        }
+        if (notesCol >= 0) {
+            trending.setColumnWidth(notesCol, 30 * 256);
+            disableWrapForColumn(workbook, trending, notesCol, TRENDING_HEADER_ROW, lastRow);
+        }
+        formatTopRowsLeftNoWrap(workbook, trending, 0);
         trending.setAutoFilter(new CellRangeAddress(
                 TRENDING_HEADER_ROW, lastRow, 0, notesCol));
     }
@@ -2421,6 +2640,14 @@ public final class WeighDayWorkflow {
         FleaProduct(String label, String summaryLabel) {
             this.label = label;
             this.summaryLabel = summaryLabel;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public String getSummaryLabel() {
+            return summaryLabel;
         }
 
         public FleaProduct alternating() {

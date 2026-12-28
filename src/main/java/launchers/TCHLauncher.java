@@ -266,6 +266,9 @@ public final class TCHLauncher extends JFrame {
         JButton copyLogBtn = createUtilityButton("Copy Log");
         copyLogBtn.addActionListener(e -> copyLogToClipboard());
 
+        JButton historyBtn = createUtilityButton("Weigh-Day History");
+        historyBtn.addActionListener(e -> showWeighDayHistory());
+
         actionButtons.add(openFolderBtn);
         actionButtons.add(resetBtn);
 
@@ -277,9 +280,26 @@ public final class TCHLauncher extends JFrame {
         left.add(resetBtn);
         left.add(Box.createHorizontalStrut(10));
         left.add(copyLogBtn);
+        left.add(Box.createHorizontalStrut(10));
+        left.add(historyBtn);
 
         footer.add(left, BorderLayout.WEST);
         return footer;
+    }
+
+    private void showWeighDayHistory() {
+        JTextArea area = new JTextArea(weighday.WeighDayHistoryStore.formatReadOnlySummary());
+        area.setEditable(false);
+        area.setFont(LOG_FONT);
+        area.setBackground(new Color(248, 250, 251));
+        area.setBorder(new EmptyBorder(8, 10, 8, 10));
+        JScrollPane scroll = new JScrollPane(area);
+        scroll.setPreferredSize(new Dimension(360, 200));
+        JOptionPane.showMessageDialog(
+                this,
+                scroll,
+                "Recorded Weigh Days (Read-Only)",
+                JOptionPane.INFORMATION_MESSAGE);
     }
 
     private JButton createWorkflowButton(String title, String description, Runnable onClick) {
@@ -438,13 +458,31 @@ public final class TCHLauncher extends JFrame {
         if (result != JOptionPane.OK_OPTION) {
             return null;
         }
-        try {
-            dateSpinner.commitEdit();
-        } catch (java.text.ParseException ignored) {
-            // Keep the spinner's current committed date if user typed an incomplete value.
+        String rawText = editor.getTextField().getText();
+        if (rawText != null && !rawText.trim().isEmpty()) {
+            DateTimeFormatter flexible = DateTimeFormatter.ofPattern("[M/d/yyyy][M/d/yy]");
+            try {
+                LocalDate parsed = LocalDate.parse(rawText.trim(), flexible);
+                if (parsed.getYear() < 100) {
+                    parsed = parsed.withYear(2000 + parsed.getYear());
+                }
+                return parsed;
+            } catch (java.time.format.DateTimeParseException ex) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Could not understand the date \"" + rawText.trim()
+                                + "\".\nPlease enter a date like 01/30/2027 or 1/30/27.",
+                        "Invalid Weigh-Day Date",
+                        JOptionPane.WARNING_MESSAGE);
+                return null;
+            }
         }
         Date selected = (Date) dateSpinner.getValue();
-        return selected.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        LocalDate fallback = selected.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        if (fallback.getYear() < 100) {
+            fallback = fallback.withYear(2000 + fallback.getYear());
+        }
+        return fallback;
     }
 
     private void launchMigrateWeighDayResults() {

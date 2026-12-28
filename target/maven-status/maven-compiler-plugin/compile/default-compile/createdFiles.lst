@@ -1,4 +1,5 @@
 weighday\WeighDayWorkflow$RowSnapshot.class
+weighday\WeighDayHistoryStore.class
 prod\MoveWorkflow.class
 helpers\MoveSheetHelper.class
 weighday\WeighDayWorkflow$CellSnapshot.class

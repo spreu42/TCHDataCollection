@@ -18,14 +18,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class MoveWorkflow {
-    private static final int CAT_NAME_COLUMN = 0;
-    private static final int CURRENTLY_WITH_COLUMN = 1;
-    private static final int DATE_MOVED_COLUMN = 2;
-    private static final int MOVED_BY_COLUMN = 3;
-    private static final int LOCATION_COLUMN = 4;
-    private static final int SUB_LOCATION_COLUMN = 5;
-    private static final int GENERAL_COMMENTS_COLUMN = 6;
-    private static final int HIDDEN_COMMENTS_COLUMN = 7;
+    private static final int CAT_COUNT_COLUMN = 0;
+    private static final int CAT_NAME_COLUMN = 1;
+    private static final int CURRENTLY_WITH_COLUMN = 2;
+    private static final int DATE_MOVED_COLUMN = 3;
+    private static final int MOVED_BY_COLUMN = 4;
+    private static final int LOCATION_COLUMN = 5;
+    private static final int SUB_LOCATION_COLUMN = 6;
+    private static final int GENERAL_COMMENTS_COLUMN = 7;
+    private static final int HIDDEN_COMMENTS_COLUMN = 8;
 
     private static final String DEFAULT_MOVED_BY = "Data Collection";
     private static final String O_STREET_SHELTER = "\"O\" Street Shelter";
@@ -39,7 +40,7 @@ public final class MoveWorkflow {
         if (row == null) {
             return false;
         }
-        for (int col = CAT_NAME_COLUMN; col <= HIDDEN_COMMENTS_COLUMN; col++) {
+        for (int col = CAT_COUNT_COLUMN; col <= HIDDEN_COMMENTS_COLUMN; col++) {
             if (!WorkflowSupport.getCellValueAsString(row.getCell(col)).trim().isEmpty()) {
                 return true;
             }
@@ -50,6 +51,14 @@ public final class MoveWorkflow {
     public static void moveExistingCat(WebDriver driver, Sheet movesSheet, int rowIndex) {
         int spreadsheetRow = rowIndex + 1;
         String sourceCell = "Existing Cat Moves row " + spreadsheetRow;
+        String rawCatCount = getValue(movesSheet, rowIndex, CAT_COUNT_COLUMN).trim();
+        int numCats;
+        try {
+            numCats = Integer.parseInt(rawCatCount);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    sourceCell + " must include a whole-number # of Cats.", e);
+        }
         String rawCatNames = getValue(movesSheet, rowIndex, CAT_NAME_COLUMN).trim();
         List<String> catList = new ArrayList<>();
         for (String name : rawCatNames.split(";")) {
@@ -58,9 +67,10 @@ public final class MoveWorkflow {
                 catList.add(trimmed);
             }
         }
-        if (catList.isEmpty()) {
+        if (numCats <= 0 || catList.size() != numCats) {
             throw new IllegalArgumentException(
-                    sourceCell + " must include at least one Cat Name.");
+                    sourceCell + " lists " + numCats
+                            + " cats but contains " + catList.size() + " non-empty names.");
         }
 
         String currentlyWith = getValue(movesSheet, rowIndex, CURRENTLY_WITH_COLUMN).trim();
